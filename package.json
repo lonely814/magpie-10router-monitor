@@ -1,0 +1,66 @@
+{
+  "name": "magpie-10router-monitor",
+  "version": "0.1.0",
+  "description": "Read-only monitor page for a 10Router / 9Router gateway inside Magpie: channel breakers, account health, usage and quota.",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib",
+    "page",
+    "ui",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "magpie": ">=0.1.1340"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-page",
+    "magpie-plugin",
+    "10router",
+    "9router",
+    "monitor"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "name": "10Router 值守台",
+    "summary": {
+      "zh": "在 Magpie 里只读监控一台 10Router 实例：渠道熔断、账号健康与模型锁、今日与近 7 天用量、各渠道配额。页面经本机 127.0.0.1 服务读取，只调用 GET 接口与面板登录换取会话，不写入 10Router 配置。",
+      "en": "Read-only monitor for a 10Router instance inside Magpie: channel breakers, account health and model locks, today/7-day usage and per-channel quotas. The page talks to a 127.0.0.1 service that only GETs dashboard endpoints (plus dashboard login for a session cookie)."
+    },
+    "page": {
+      "title": "10Router 值守台",
+      "titles": {
+        "zh": "10Router 值守台",
+        "zh-TW": "10Router 值守台",
+        "en": "10Router Monitor"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 37431,
+        "option": "port"
+      },
+      "keepAlive": false
+    },
+    "options": {
+      "port": 37431,
+      "password": ""
+    },
+    "permissions": []
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lonely814/magpie-10router-monitor.git"
+  },
+  "homepage": "https://github.com/lonely814/magpie-10router-monitor#readme",
+  "bugs": {
+    "url": "https://github.com/lonely814/magpie-10router-monitor/issues"
+  }
+}

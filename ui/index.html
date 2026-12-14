@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="10r-monitor-key" content="__MONITOR_KEY__">
+  <title>10Router 值守台</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar" data-od-id="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">10R</span>
+      <h1>10Router 值守台</h1>
+    </div>
+    <div class="topbar-mid">
+      <nav class="secnav" aria-label="页面分区">
+        <a href="#overview">概览</a>
+        <a href="#topology">拓扑</a>
+        <a href="#families">家族</a>
+        <a href="#providers">账号</a>
+        <a href="#usage">用量</a>
+        <a href="#quotas">配额</a>
+      </nav>
+      <span id="endpointLabel" class="ep">未配置</span>
+    </div>
+    <div class="topbar-right">
+      <span id="connBadge" class="badge" role="status" aria-live="polite"><i class="dot"></i><span id="connText">连接中</span></span>
+      <button id="btnPanels" class="btn icon" type="button" aria-label="面板显示设置" title="面板显示设置">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/>
+          <rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/>
+        </svg>
+      </button>
+      <button id="btnConfig" class="btn icon" type="button" aria-label="连接设置" title="连接设置">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 5h8M15 5h2M3 10h2M9 10h8M3 15h8M15 15h2"/>
+          <circle cx="13" cy="5" r="2"/><circle cx="7" cy="10" r="2"/><circle cx="13" cy="15" r="2"/>
+        </svg>
+      </button>
+      <button id="btnRefresh" class="btn" type="button">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3.5V7h-3.5"/>
+        </svg>
+        <span id="refreshText">刷新</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" role="alert" hidden>
+      <div class="banner-body">
+        <div id="bannerTitle" class="banner-title"></div>
+        <div id="bannerText"></div>
+      </div>
+      <div class="banner-actions">
+        <button id="bannerAction" class="btn" type="button" hidden></button>
+      </div>
+    </div>
+
+    <section class="kpis" id="overview" aria-label="关键指标" data-od-id="kpis">
+      <div class="kpi">
+        <div class="kpi-label">今日请求</div>
+        <div id="kpiReq" class="kpi-value">—</div>
+        <div id="kpiReqSub" class="kpi-sub">尚未加载</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">今日 Tokens</div>
+        <div id="kpiTok" class="kpi-value">—</div>
+        <div id="kpiTokSub" class="kpi-sub">尚未加载</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">渠道熔断</div>
+        <div id="kpiBreaker" class="kpi-value">—</div>
+        <div id="kpiBreakerSub" class="kpi-sub">尚未加载</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">需关注账号</div>
+        <div id="kpiProblem" class="kpi-value">—</div>
+        <div id="kpiProblemSub" class="kpi-sub">尚未加载</div>
+      </div>
+    </section>
+
+    <section class="panel" id="topology" aria-labelledby="topoTitle" data-od-id="topology">
+      <div class="panel-head">
+        <h2 id="topoTitle">调用拓扑</h2>
+        <span id="topoNote" class="panel-note"></span>
+        <span class="spacer"></span>
+        <span id="topoLiveBadge" class="badge" role="status" aria-live="polite"><i class="dot"></i><span id="topoLiveText">实时</span></span>
+      </div>
+      <div id="topoBody" class="topo-body loading" aria-hidden="true">
+        <div class="sk w80"></div><div class="sk w60"></div><div class="sk w40"></div>
+      </div>
+      <div class="topo-legend" aria-hidden="true">
+        <span class="key"><i class="sw is-live"></i>请求在途</span>
+        <span class="key"><i class="sw is-last"></i>最近调用</span>
+        <span class="key"><i class="sw is-err"></i>异常</span>
+        <span class="key"><i class="sw is-idle"></i>已启用</span>
+        <span class="key"><i class="sw is-free"></i>免费 / 免登录</span>
+      </div>
+      <div id="topoDetails" class="topo-details" hidden></div>
+    </section>
+
+    <section class="panel" id="families" aria-labelledby="familiesTitle" data-od-id="families">
+      <div class="panel-head">
+        <h2 id="familiesTitle">活跃模型家族（今日）</h2>
+        <span id="familiesNote" class="panel-note"></span>
+      </div>
+      <div id="familiesBody" class="loading" aria-hidden="true">
+        <div class="sk w80"></div><div class="sk w60"></div><div class="sk w40"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="providers" aria-labelledby="providersTitle" data-od-id="providers">
+      <div class="panel-head">
+        <h2 id="providersTitle">账号健康</h2>
+        <span id="providersNote" class="panel-note"></span>
+        <span class="spacer"></span>
+        <span id="breakersNote" class="panel-note"></span>
+      </div>
+      <div id="breakersBody" class="breaker-strip" hidden></div>
+      <div id="providersBody" class="loading" aria-hidden="true">
+        <div class="sk w80"></div><div class="sk w60"></div><div class="sk w40"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="usage" aria-labelledby="usageTitle" data-od-id="usage">
+      <div class="panel-head">
+        <h2 id="usageTitle">用量</h2>
+        <span id="usageNote" class="panel-note"></span>
+        <span class="spacer"></span>
+        <div class="tabs" role="tablist" aria-label="用量时间范围">
+          <button class="tab" type="button" role="tab" data-period="today" aria-selected="true">今天</button>
+          <button class="tab" type="button" role="tab" data-period="7d" aria-selected="false">近 7 天</button>
+          <button class="tab" type="button" role="tab" data-period="30d" aria-selected="false">近 30 天</button>
+        </div>
+      </div>
+      <div id="usageBody" class="loading" aria-hidden="true">
+        <div class="sk w40"></div><div class="sk w80"></div><div class="sk w60"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="quotas" aria-labelledby="quotasTitle" data-od-id="quotas">
+      <div class="panel-head">
+        <h2 id="quotasTitle">渠道配额</h2>
+        <span id="quotasNote" class="panel-note"></span>
+        <span class="spacer"></span>
+        <button id="btnQuotasAll" class="btn" type="button">展开全部</button>
+        <button id="btnQuotas" class="btn" type="button">刷新配额</button>
+      </div>
+      <div id="quotasBody" class="loading" aria-hidden="true">
+        <div class="sk w60"></div><div class="sk w40"></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="aboutTitle" data-od-id="about" id="about">
+      <div class="panel-head">
+        <h2 id="aboutTitle">实例信息</h2>
+      </div>
+      <div id="aboutBody" class="meta-row">
+        <span>版本 <code id="metaVersion">—</code></span>
+        <span>数据库 <code id="metaDriver">—</code></span>
+        <span>最近刷新 <code id="metaFetched">—</code></span>
+        <span>轮询 <code id="metaPoll">每 15 秒</code></span>
+      </div>
+    </section>
+
+    <section id="panelsEmpty" class="panel panels-empty" hidden>
+      <p class="panels-empty-title">所有面板都已隐藏</p>
+      <p class="panels-empty-text">打开右上角的显示设置，勾选你想看的面板。</p>
+      <button id="btnPanelsEmpty" class="btn" type="button">打开面板设置</button>
+    </section>
+  </main>
+
+  <dialog id="panelDialog" class="sheet" aria-labelledby="panelTitle">
+    <div>
+      <div class="sheet-head">
+        <h2 id="panelTitle">面板显示</h2>
+        <button id="btnPanelClose" class="btn icon" type="button" aria-label="关闭面板设置">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <p class="sheet-hint">勾选要在主页面显示的面板。设置保存在本机 Magpie 配置目录，刷新后仍然生效。</p>
+        <div id="panelList" class="panel-list" role="group" aria-label="面板开关"></div>
+      </div>
+      <div class="sheet-foot">
+        <span id="panelStatus" class="status" role="status" aria-live="polite"></span>
+        <button id="btnPanelsAll" class="btn" type="button">全部显示</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="configDialog" class="sheet" aria-labelledby="configTitle">
+    <div id="configForm">
+      <div class="sheet-head">
+        <h2 id="configTitle">连接设置</h2>
+        <button id="btnConfigClose" class="btn icon" type="button" aria-label="关闭设置">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <label for="inpEndpoint">10Router 地址</label>
+          <input id="inpEndpoint" name="endpoint" type="url" placeholder="http://192.168.3.2:20148" autocomplete="off" spellcheck="false" required>
+          <span class="hint">填 10Router 的根地址，不带 /dashboard。</span>
+        </div>
+        <div class="field">
+          <label for="inpPassword">面板密码</label>
+          <input id="inpPassword" name="password" type="password" placeholder="留空表示不使用或沿用现有密码" autocomplete="off" spellcheck="false">
+          <span class="hint">只保存在本机 Magpie 配置目录，用来换取只读会话；留空则沿用已保存的密码。</span>
+        </div>
+        <div class="field" id="clearField">
+          <label><input id="chkClearPassword" type="checkbox"> 清除已保存的密码</label>
+        </div>
+      </div>
+      <div class="sheet-foot">
+        <span id="configStatus" class="status" role="status" aria-live="polite"></span>
+        <button id="btnConfigSave" class="btn primary" type="button">保存并连接</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
