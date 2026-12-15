@@ -849,135 +849,179 @@ dialog.sheet::backdrop { background: rgba(12, 12, 14, 0.42); }
 .seg-btn:focus-visible { outline: none; box-shadow: var(--focus); }
 
 /* ---------- compact / high-density layout (data-layout="compact") ---------- */
-/* Only spacing, heights and column counts shrink; type never drops below 12px
-   so labels and tables stay readable and pass the contrast/legibility audit. */
-:root[data-layout="compact"] { --chart-h: 88px; }
+/* This is a structural rebuild, not a spacing squeeze: the page becomes a
+   two-pane console — a sticky left rail (2x2 KPIs, model families as a list,
+   instance info) beside a main column (bus topology, account card grid, split
+   usage, auto-fill quota grid). The DOM wrappers are flattened in comfortable
+   mode via display:contents so the original single flow is untouched. */
+
+/* Comfortable mode: wrappers are invisible to layout, and explicit orders
+   keep the original single-column sequence (banner, KPI, 拓扑, 家族, 账号,
+   用量, 配额, 实例信息, empty state). */
+.compact-shell,
+.compact-rail,
+.compact-main { display: contents; }
+.compact-shell[hidden] { display: none !important; }
+.usage-cols,
+.usage-col { display: contents; }
+#overview { order: 1; }
+#topology { order: 2; }
+#families { order: 3; }
+#providers { order: 4; }
+#usage { order: 5; }
+#quotas { order: 6; }
+#about { order: 7; }
+#panelsEmpty { order: 9; }
+
+/* ---- compact shell: sticky rail + main column ---- */
 :root[data-layout="compact"] main {
-  max-width: 1560px;
-  padding: 12px 24px 40px;
-  gap: 10px;
+  max-width: 1680px;
+  padding: 16px 24px 40px;
+  gap: 12px;
 }
-:root[data-layout="compact"] .topbar { min-height: 46px; padding: 5px 24px; gap: 10px; }
-:root[data-layout="compact"] .brand-mark { width: 26px; height: 26px; border-radius: 7px; font-size: 12px; }
-:root[data-layout="compact"] .brand h1 { font-size: 15px; }
-:root[data-layout="compact"] .secnav a { min-height: 26px; padding: 0 7px; font-size: 12.5px; }
-:root[data-layout="compact"] .btn { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
-:root[data-layout="compact"] .btn.icon { width: 28px; padding: 0; }
-:root[data-layout="compact"] .badge { height: 24px; padding: 0 8px; font-size: 12px; }
-:root[data-layout="compact"] .kpis { gap: 8px; }
-:root[data-layout="compact"] .kpi { padding: 9px 12px; border-radius: 8px; }
-:root[data-layout="compact"] .kpi-label { margin-bottom: 2px; font-size: 12px; }
-:root[data-layout="compact"] .kpi-value { font-size: 21px; letter-spacing: -0.015em; }
-:root[data-layout="compact"] .kpi-sub { margin-top: 2px; font-size: 12px; }
-:root[data-layout="compact"] .panel { padding: 10px 12px 8px; border-radius: 8px; }
-:root[data-layout="compact"] .panel-head { margin-bottom: 6px; min-height: 24px; gap: 8px; }
-:root[data-layout="compact"] .panel-head h2 { font-size: 14px; }
-:root[data-layout="compact"] .panel-head .panel-note { font-size: 12px; }
-:root[data-layout="compact"] .banner { padding: 9px 12px; border-radius: 8px; }
-
-/* topology */
-:root[data-layout="compact"] .topo-node {
-  min-height: 32px; padding: 4px 8px; gap: 6px;
-  border-radius: 7px; font-size: 12.5px; max-width: 180px;
+:root[data-layout="compact"] .compact-shell {
+  display: grid;
+  grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
 }
-:root[data-layout="compact"] .topo-node .t-ico { width: 20px; height: 20px; border-radius: 5px; font-size: 12px; }
-:root[data-layout="compact"] .topo-node .t-ico img { width: 16px; height: 16px; }
-:root[data-layout="compact"] .topo-node .t-count { min-width: 18px; height: 18px; padding: 0 5px; font-size: 12px; line-height: 18px; }
-:root[data-layout="compact"] .topo-router { min-height: 36px; padding: 5px 10px; gap: 6px; border-radius: 9px; font-size: 12.5px; }
-:root[data-layout="compact"] .topo-router .r-mark { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
-:root[data-layout="compact"] .topo-router .r-count { min-width: 18px; height: 18px; font-size: 12px; line-height: 18px; }
-:root[data-layout="compact"] .topo-legend { margin-top: 5px; gap: 3px 12px; font-size: 12px; }
-:root[data-layout="compact"] .topo-details { margin-top: 7px; padding: 7px 9px; }
-:root[data-layout="compact"] .topo-details-grid { gap: 6px; }
-:root[data-layout="compact"] .topo-details-grid .stat { padding: 5px 7px; }
-:root[data-layout="compact"] .topo-details-grid .stat-value { font-size: 14px; }
-:root[data-layout="compact"] .topo-details-list { margin-top: 5px; gap: 2px; }
-:root[data-layout="compact"] .topo-body.loading { padding: 12px; }
+:root[data-layout="compact"] .compact-shell[hidden] { display: none; }
+:root[data-layout="compact"] .compact-rail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  position: sticky;
+  top: 68px;
+}
+:root[data-layout="compact"] .compact-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
 
-/* families */
+/* ---- rail: KPIs 2x2, families vertical list, about stacked ---- */
+:root[data-layout="compact"] .kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+:root[data-layout="compact"] .kpi { padding: 11px 12px; }
+:root[data-layout="compact"] .kpi-value { font-size: 21px; }
+
 :root[data-layout="compact"] .fam-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
-:root[data-layout="compact"] .fam-card { padding: 6px 8px 5px; border-radius: 6px; }
-:root[data-layout="compact"] .fam-head { gap: 6px; }
-:root[data-layout="compact"] .fam-ico { width: 20px; height: 20px; }
-:root[data-layout="compact"] .fam-ico img { width: 16px; height: 16px; }
-:root[data-layout="compact"] .fam-name { font-size: 13px; }
-:root[data-layout="compact"] .fam-models { margin-top: 4px; gap: 2px; }
-:root[data-layout="compact"] .fam-model { padding-top: 2px; gap: 1px 8px; }
-:root[data-layout="compact"] .fm-name { font-size: 12.5px; }
+:root[data-layout="compact"] .fam-card { padding: 8px 10px; }
+:root[data-layout="compact"] .fam-head { flex-wrap: wrap; row-gap: 1px; }
+:root[data-layout="compact"] .fam-total { width: 100%; padding-left: 30px; }
+:root[data-layout="compact"] .fam-models { margin-top: 5px; }
 
-/* providers & breakers */
-:root[data-layout="compact"] .breaker-strip { gap: 4px; margin-bottom: 6px; }
-:root[data-layout="compact"] .breaker { padding: 5px 9px; font-size: 12.5px; }
-:root[data-layout="compact"] .provider-list { gap: 4px; }
-:root[data-layout="compact"] .provider > summary { padding: 5px 9px; min-height: 32px; gap: 7px; }
-:root[data-layout="compact"] .provider .p-ico { width: 20px; height: 20px; border-radius: 5px; }
-:root[data-layout="compact"] .provider .p-ico img { width: 15px; height: 15px; }
-:root[data-layout="compact"] .provider .pname { font-size: 12.5px; }
-:root[data-layout="compact"] .account { padding: 5px 9px; gap: 2px 9px; }
-:root[data-layout="compact"] .account .aname { font-size: 12.5px; }
-:root[data-layout="compact"] .account .adetail { font-size: 12px; }
-:root[data-layout="compact"] .chip { height: 20px; padding: 0 7px; font-size: 12px; }
+:root[data-layout="compact"] .meta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
 
-/* usage */
-:root[data-layout="compact"] .stat-grid { gap: 6px; }
-:root[data-layout="compact"] .stat { padding: 6px 8px; border-radius: 6px; }
-:root[data-layout="compact"] .stat-label { font-size: 12px; margin-bottom: 0; }
-:root[data-layout="compact"] .stat-value { font-size: 16px; }
-:root[data-layout="compact"] .stat-sub { font-size: 12px; margin-top: 0; }
-:root[data-layout="compact"] .chart-wrap { margin: 4px 0 2px; }
-:root[data-layout="compact"] .chart-cols { padding-top: 3px; }
-:root[data-layout="compact"] .chart-axis { margin-top: 3px; }
-:root[data-layout="compact"] .chart-legend { margin-top: 3px; gap: 2px 12px; }
-:root[data-layout="compact"] .table-wrap { margin-top: 6px; }
-:root[data-layout="compact"] table.data th { padding: 4px 6px; }
-:root[data-layout="compact"] table.data td { padding: 4px 6px; }
-:root[data-layout="compact"] .subhead { margin: 10px 0 1px; }
-:root[data-layout="compact"] .subhead h3 { font-size: 13px; }
-:root[data-layout="compact"] .tabs { padding: 1px; }
-:root[data-layout="compact"] .tab { min-height: 26px; padding: 0 8px; font-size: 12px; }
-:root[data-layout="compact"] .empty { padding: 12px 10px; font-size: 12.5px; }
-:root[data-layout="compact"] .chart-empty { padding: 18px 10px; font-size: 12.5px; }
-:root[data-layout="compact"] .error-box { padding: 8px 10px; font-size: 12.5px; }
+/* ---- main: topology bus (router left, provider grid right, horizontal fan) ---- */
+:root[data-layout="compact"] .topo-node {
+  min-height: 32px; padding: 4px 8px; gap: 6px;
+  border-radius: 7px; max-width: none;
+}
+:root[data-layout="compact"] .topo-node .t-ico { width: 20px; height: 20px; }
+:root[data-layout="compact"] .topo-node .t-ico img { width: 16px; height: 16px; }
+:root[data-layout="compact"] .topo-node .t-count { min-width: 18px; height: 18px; padding: 0 5px; line-height: 18px; }
+:root[data-layout="compact"] .topo-router { min-height: 40px; padding: 6px 11px; border-radius: 10px; }
+:root[data-layout="compact"] .topo-router .r-mark { width: 24px; height: 24px; }
 
-/* quotas */
+/* ---- main: providers as always-open cards in a multi-column grid ---- */
+.provider-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; }
+.pcard {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  overflow: hidden;
+  min-width: 0;
+}
+.pcard.has-issue { border-color: color-mix(in srgb, var(--warn) 40%, var(--hairline)); }
+.pcard-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-pane);
+  border-bottom: 1px solid var(--hairline);
+  flex-wrap: wrap;
+}
+.pcard-head .p-ico {
+  width: 22px; height: 22px; flex: none;
+  border-radius: 6px;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--node-color, #6b7280) 14%, transparent);
+  color: var(--node-color, #6b7280);
+  font: 600 12px/1 var(--font-mono);
+  overflow: hidden;
+}
+.pcard-head .p-ico img { width: 17px; height: 17px; object-fit: contain; display: block; }
+.pcard-head .pname { font-size: 13px; font-weight: 600; }
+.pcard-head .pcounts { margin-left: auto; display: flex; flex-wrap: wrap; gap: 5px; }
+.pcard-rows { display: grid; }
+.pcard-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 7px 10px;
+  align-items: center;
+}
+.pcard-row + .pcard-row { border-top: 1px solid var(--hairline); }
+.pcard-row .pcr-main { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.pcard-row .pcr-main .aname { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.pcard-row .pcr-detail { grid-column: 1 / -1; color: var(--ink-muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.pcard-row.is-off .aname { color: var(--ink-muted); }
+
+/* ---- main: usage split into chart column + tables column + lifetime ---- */
+:root[data-layout="compact"] .usage-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  grid-template-rows: auto auto;
+  gap: 14px 18px;
+  align-items: start;
+}
+:root[data-layout="compact"] .usage-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+:root[data-layout="compact"] .usage-col.is-left { grid-column: 1; grid-row: 1; }
+:root[data-layout="compact"] .usage-col.is-life { grid-column: 1; grid-row: 2; }
+:root[data-layout="compact"] .usage-col.is-right { grid-column: 2; grid-row: 1 / span 2; }
+:root[data-layout="compact"] .usage-cols { --chart-h: 100px; }
+:root[data-layout="compact"] .usage-col > .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-layout="compact"] .usage-col .subhead:first-child { margin-top: 0; }
+:root[data-layout="compact"] .usage-col .subhead { margin-top: 2px; }
+:root[data-layout="compact"] .usage-col .table-wrap { margin-top: 0; }
+
+/* ---- main: quotas in an auto-fill card grid ---- */
 :root[data-layout="compact"] .quota-grid {
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
 }
-:root[data-layout="compact"] .quota-card { padding: 7px 9px 4px; border-radius: 8px; }
-:root[data-layout="compact"] .q-head { gap: 7px; padding-bottom: 5px; }
-:root[data-layout="compact"] .q-ico { width: 26px; height: 26px; border-radius: 6px; }
-:root[data-layout="compact"] .q-ico img { width: 21px; height: 21px; }
-:root[data-layout="compact"] .q-provider { font-size: 12.5px; }
-:root[data-layout="compact"] .q-account { font-size: 12px; margin-top: 0; }
-:root[data-layout="compact"] .qbadge .chip { height: 20px; padding: 0 7px; font-size: 12px; }
-:root[data-layout="compact"] .q-body { padding: 5px 0 3px; gap: 4px; }
-:root[data-layout="compact"] .qpool-num b { font-size: 15px; }
-:root[data-layout="compact"] .qpool-bar { height: 5px; }
-:root[data-layout="compact"] .q-toggle { min-height: 26px; padding: 2px 4px; font-size: 12px; }
-:root[data-layout="compact"] .quota-table td { padding: 3px 5px; }
-:root[data-layout="compact"] .quota-row { gap: 2px; margin-top: 1px; }
-:root[data-layout="compact"] .quota-msg { font-size: 14px; padding: 1px 0; }
-:root[data-layout="compact"] .bar { height: 5px; }
 
-/* about */
-:root[data-layout="compact"] .meta-row { gap: 4px 14px; font-size: 12px; }
-:root[data-layout="compact"] .meta-row code { font-size: 12px; }
-:root[data-layout="compact"] .panels-empty { padding: 18px 12px; }
-
-/* Compact grids fold back down at narrow widths. */
-@media (max-width: 1180px) {
-  :root[data-layout="compact"] .quota-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* ---- responsive: rail folds above main, columns collapse ---- */
+@media (max-width: 1080px) {
+  :root[data-layout="compact"] .compact-shell { grid-template-columns: minmax(0, 1fr); }
+  :root[data-layout="compact"] .compact-rail { position: static; }
+  :root[data-layout="compact"] .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  :root[data-layout="compact"] .fam-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :root[data-layout="compact"] .fam-total { width: auto; padding-left: 0; }
 }
-@media (max-width: 980px) {
+@media (max-width: 860px) {
+  :root[data-layout="compact"] .provider-grid { grid-template-columns: minmax(0, 1fr); }
+  :root[data-layout="compact"] .usage-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  :root[data-layout="compact"] .usage-col.is-left,
+  :root[data-layout="compact"] .usage-col.is-right,
+  :root[data-layout="compact"] .usage-col.is-life { grid-column: 1; grid-row: auto; }
   :root[data-layout="compact"] .fam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  :root[data-layout="compact"] .quota-grid { grid-template-columns: minmax(0, 1fr); }
+  :root[data-layout="compact"] .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   :root[data-layout="compact"] .fam-grid { grid-template-columns: minmax(0, 1fr); }
-  :root[data-layout="compact"] main { padding: 10px 16px 32px; gap: 8px; }
-  :root[data-layout="compact"] .topbar { padding: 6px 16px; }
+  :root[data-layout="compact"] main { padding: 10px 16px 32px; gap: 10px; }
 }

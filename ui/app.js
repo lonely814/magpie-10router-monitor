@@ -57,12 +57,16 @@
   // Applied before the first paint so a saved compact layout does not flash.
   document.documentElement.dataset.layout = state.layout;
   const isCompact = () => state.layout === "compact";
+  function syncCompactFlag() {
+    document.documentElement.dataset.compact = isCompact() ? "true" : "false";
+  }
 
   let lastAppliedLayout = "";
   function applyLayout() {
     const changed = lastAppliedLayout !== state.layout;
     lastAppliedLayout = state.layout;
     document.documentElement.dataset.layout = state.layout;
+    document.documentElement.dataset.compact = state.layout === "compact" ? "true" : "false";
     if (!forcedLayout) {
       try { localStorage.setItem(LAYOUT_KEY, state.layout); } catch { /* ignore */ }
     }
@@ -91,6 +95,9 @@
       if (typeof TOPO !== "undefined" && TOPO.nodes.length && TOPO.svg && document.body.contains(TOPO.svg)) {
         buildTopologyDom();
       }
+      if (state.snapshot) renderProviders(state.snapshot);
+      // Expose the state for CSS-driven modules and the next render pass.
+      document.documentElement.dataset.compact = next === "compact" ? "true" : "false";
       if (save && !forcedLayout) {
         api("/api/config", { method: "POST", body: { layout: next } }).catch(() => {});
       }
@@ -137,6 +144,8 @@
     const allHidden = PANELS.every((p) => hidden.has(p.id));
     const empty = $("panelsEmpty");
     if (empty) empty.hidden = !allHidden;
+    const shell = $("compactShell");
+    if (shell) shell.hidden = allHidden;
   }
 
   function setPanelsHidden(ids) {
@@ -469,6 +478,57 @@
       return;
     }
     $("providersNote").textContent = `${s.providers.totals.activeAccounts}/${s.providers.totals.accounts} 个账号启用`;
+    if (isCompact()) {
+      // Compact rebuild: every group is an always-open card in a multi-column
+      // grid, accounts shown as dense rows (no accordion to click through).
+      const grid = el("div", { class: "provider-grid" });
+      for (const g of s.providers.groups) {
+        const card = el("section", { class: `pcard${g.counts.active === g.total ? "" : " has-issue"}` });
+        const ico = el("span", { class: "p-ico", "aria-hidden": "true", style: `--node-color:${g.color || "#6b7280"};` });
+        if (g.icon) {
+          const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+          img.src = `/api/icon/${encodeURIComponent(g.icon)}?k=${encodeURIComponent(KEY)}`;
+          img.addEventListener("error", () => { img.remove(); ico.textContent = g.textIcon || "?"; });
+          ico.append(img);
+        } else {
+          ico.textContent = g.textIcon || "?";
+        }
+        const chips = [];
+        if (g.counts.active) chips.push(el("span", { class: "chip ok" }, `正常 ${g.counts.active}`));
+        if (g.counts.partial) chips.push(el("span", { class: "chip warn" }, `冷却 ${g.counts.partial}`));
+        if (g.counts.unavailable) chips.push(el("span", { class: "chip bad" }, `不可用 ${g.counts.unavailable}`));
+        if (g.counts.needsReauth) chips.push(el("span", { class: "chip bad" }, `需重登 ${g.counts.needsReauth}`));
+        if (g.counts.other) chips.push(el("span", { class: "chip" }, `其他 ${g.counts.other}`));
+        card.append(el("div", { class: "pcard-head" },
+          ico,
+          el("span", { class: "pname", text: g.displayName || g.provider }),
+          el("span", { class: "pcounts" }, ...chips),
+        ));
+        const rows = el("div", { class: "pcard-rows" });
+        for (const a of g.accounts) {
+          const row = el("div", { class: `pcard-row${a.active ? "" : " is-off"}` },
+            el("div", { class: "pcr-main" },
+              el("span", { class: "aname", text: a.name }),
+              a.authType ? el("span", { class: "ameta", text: a.authType === "apikey" ? "API Key" : "OAuth" }) : null,
+              a.active ? null : el("span", { class: "sub", text: "已停用" }),
+            ),
+            el("span", { class: "astate" }, accountStateChip(a)),
+          );
+          const details = [];
+          if (a.lockedModels.length) {
+            for (const l of a.lockedModels) details.push(`模型 ${l.model} 锁至 ${fmtDateTime(l.until)}`);
+          }
+          if (a.accountLocked && a.earliestUntil) details.push(`整号锁定至 ${fmtDateTime(a.earliestUntil)}`);
+          if (a.lastError) details.push(`最近错误：${a.lastError}${a.lastErrorAt ? `（${fmtDateTime(a.lastErrorAt)}）` : ""}`);
+          if (details.length) row.append(el("div", { class: "pcr-detail", text: details.join("；") }));
+          rows.append(row);
+        }
+        card.append(rows);
+        grid.append(card);
+      }
+      body.append(grid);
+      return;
+    }
     const list = el("div", { class: "provider-list" });
     for (const g of s.providers.groups) {
       const chips = [];
@@ -564,10 +624,34 @@
     return { active, error, last };
   }
 
-  /** Ellipse on wide panels; router on top + 2-column grid on narrow ones. */
+  /** Ellipse on wide panels; compact bus; router on top + grid on narrow ones. */
   function topoLayout(nodes, W) {
     const { nodeW, nodeH } = topoMetrics();
     const compact = isCompact();
+    if (compact && W >= 560) {
+      // Compact bus: router sits at the left edge, providers list out in a
+      // dense multi-column grid on the right, edges fan horizontally.
+      const count = Math.max(1, nodes.length);
+      const cols = W >= 740 ? 3 : 2;
+      const gapX = 8, gapY = 6;
+      const cardH = 32;
+      const left = 196;
+      const cardW = Math.max(150, (W - left - gapX * (cols - 1)) / cols);
+      const rows = Math.ceil(count / cols);
+      const H = Math.max(104, rows * cardH + (rows - 1) * gapY + 20);
+      const cx = 78;
+      const cy = H / 2;
+      const items = nodes.map((n, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        return {
+          node: n,
+          x: left + col * (cardW + gapX) + cardW / 2,
+          y: 10 + row * (cardH + gapY) + cardH / 2,
+        };
+      });
+      return { h: H, cx, cy, items, narrow: false, bus: true, cardW };
+    }
     if (W >= 700) {
       const count = Math.max(1, nodes.length);
       // Height grows with the ring, not fixed: 3 nodes don't need 440px.
@@ -666,7 +750,7 @@
         "aria-pressed": "false",
         "data-provider": n.provider,
         title: `${n.name} · 点击查看该渠道明细`,
-        style: `left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px;--node-color:${n.color || "#6b7280"};${layout.narrow ? `width:${(layout.cardW - 2).toFixed(1)}px;` : ""}`,
+        style: `left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px;--node-color:${n.color || "#6b7280"};${layout.narrow || layout.bus ? `width:${(layout.cardW - 2).toFixed(1)}px;` : ""}`,
       },
         topoIcon(n),
         el("span", { class: "t-name", text: n.label || n.name }),
@@ -712,6 +796,7 @@
     );
     body.append(router);
     TOPO.routerEl = router;
+    TOPO.routerHalf = router.offsetWidth ? router.offsetWidth / 2 : 58;
 
     applyTopoLive();
   }
@@ -719,6 +804,14 @@
   function edgePathFor(x, y) {
     const L = TOPO.layout;
     if (!L) return "";
+    // Compact bus: edges start at the router's right edge and land on the
+    // left edge of every provider card, so the grid reads as one fan-out.
+    if (L.bus) {
+      const sx = L.cx + (TOPO.routerHalf || 58);
+      const ex = x - L.cardW / 2;
+      const mid = (sx + ex) / 2;
+      return `M ${sx.toFixed(1)} ${L.cy.toFixed(1)} C ${mid.toFixed(1)} ${L.cy.toFixed(1)}, ${mid.toFixed(1)} ${y.toFixed(1)}, ${ex.toFixed(1)} ${y.toFixed(1)}`;
+    }
     // Narrow panels stack the cards in a grid; a spoke per card would read as
     // a chain through the cards, so the card's own active glow carries state.
     if (L.narrow) return "";
@@ -1044,23 +1137,29 @@
     const periodNames = { today: "今天", "7d": "近 7 天", "30d": "近 30 天" };
     note.textContent = `${periodNames[u.period] || u.period} · 刷新于 ${fmtTime(u.fetchedAt)}`;
 
+    // Two columns in compact (overview + chart on the left, tables on the
+    // right); flattened back to one flow in comfortable via display:contents.
     const frag = document.createDocumentFragment();
-    frag.append(usagePanelStats(u));
+    const leftCol = el("div", { class: "usage-col is-left" });
+    const rightCol = el("div", { class: "usage-col is-right" });
+    const lifeCol = el("div", { class: "usage-col is-life" });
+    const cols = el("div", { class: "usage-cols" }, leftCol, rightCol, lifeCol);
+    leftCol.append(usagePanelStats(u));
 
     // Chart: per-bucket tokens, stacked by model family.
     const chart = u.chart;
     if (Array.isArray(chart) && chart.length) {
-      frag.append(renderBarChart(chart));
+      leftCol.append(renderBarChart(chart));
     } else if (errs.chart) {
-      frag.append(errBox(errs.chart, "无法读取趋势图"));
+      leftCol.append(errBox(errs.chart, "无法读取趋势图"));
     }
 
     // Tables: top models, top providers (from stats), recent requests (today).
     const s = u.summary;
     const subhead = (text, extra) => el("div", { class: "subhead" }, el("h3", { text }), extra || null);
     const modelRows = s?.topModels || [];
-    frag.append(subhead("模型用量"));
-    frag.append(dataTable([
+    rightCol.append(subhead("模型用量"));
+    rightCol.append(dataTable([
       { label: "模型", cls: "model", render: (r) => r.display + (r.provider ? ` · ${providerLabel(r.provider)}` : "") },
       { label: "请求", num: true, render: (r) => fmtInt(r.requests) },
       { label: "输入", num: true, render: (r) => fmtTokens(r.promptTokens) },
@@ -1071,8 +1170,8 @@
 
     const provRows = s?.topProviders || [];
     if (provRows.length) {
-      frag.append(subhead("供应商用量"));
-      frag.append(dataTable([
+      rightCol.append(subhead("供应商用量"));
+      rightCol.append(dataTable([
         {
           label: "供应商", cls: "model",
           render: (r) => {
@@ -1088,8 +1187,8 @@
     }
 
     if (u.period === "today" && s?.recent?.length) {
-      frag.append(subhead("最近请求", el("span", { class: "subhead-note", text: "最近 " + Math.min(s.recent.length, 10) + " 条" })));
-      frag.append(dataTable([
+      rightCol.append(subhead("最近请求", el("span", { class: "subhead-note", text: "最近 " + Math.min(s.recent.length, 10) + " 条" })));
+      rightCol.append(dataTable([
         { label: "时间", render: (r) => fmtTime(r.timestamp) },
         { label: "模型", cls: "model", render: (r) => r.display + (r.provider ? ` · ${providerLabel(r.provider)}` : "") },
         { label: "输入", num: true, render: (r) => fmtInt(r.promptTokens) },
@@ -1101,7 +1200,7 @@
     // Lifetime from dashboard (range-independent).
     const d = u.dashboard;
     if (d) {
-      const grid = el("div", { class: "stat-grid", style: "margin-top:6px;" });
+      const grid = el("div", { class: "stat-grid" });
       const cell = (label, value, sub) => el("div", { class: "stat" },
         el("div", { class: "stat-label", text: label }),
         el("div", { class: "stat-value", text: value }),
@@ -1113,13 +1212,14 @@
         cell("最常用模型", d.topModel?.model || "—", d.topModel ? `${providerLabel(d.topModel.provider) || "未知供应商"} · ${fmtTokens(d.topModel.tokens)}` : "近 7 天无数据"),
         cell("缓存命中率", d.cacheHitRate == null ? "—" : `${d.cacheHitRate}%`, d.cacheHitRate == null ? "暂无样本" : "按真实缓存请求估算"),
       );
-      frag.append(subhead("实例累计"));
-      frag.append(grid);
+      lifeCol.append(subhead("实例累计"));
+      lifeCol.append(grid);
     }
 
-    if (errs.dashboard) frag.append(errBox(errs.dashboard, "实例累计数据不可读"));
-    if (errs.chart) frag.append(errBox(errs.chart, "趋势图不可读"));
+    if (errs.dashboard) lifeCol.append(errBox(errs.dashboard, "实例累计数据不可读"));
+    if (errs.chart) leftCol.append(errBox(errs.chart, "趋势图不可读"));
 
+    frag.append(cols);
     body.append(frag);
   }
 
@@ -1883,6 +1983,31 @@
     } catch { /* local defaults stand */ }
   }
 
+  // Compact layout rebuilds the page into a side rail (KPIs, families, about)
+  // and a main column (topology, accounts, usage, quotas). In comfortable
+  // mode CSS display:contents flattens the wrappers back to one flow.
+  let shellBuilt = false;
+  function initCompactShell() {
+    if (shellBuilt) return;
+    const main = document.querySelector("main");
+    const empty = $("panelsEmpty");
+    if (!main || !empty) return;
+    const shell = el("div", { class: "compact-shell", id: "compactShell" });
+    const rail = el("aside", { class: "compact-rail", id: "compactRail", "aria-label": "概览栏" });
+    const column = el("div", { class: "compact-main", id: "compactMain" });
+    for (const id of ["overview", "families", "about"]) {
+      const n = $(id);
+      if (n) rail.append(n);
+    }
+    for (const id of ["topology", "providers", "usage", "quotas"]) {
+      const n = $(id);
+      if (n) column.append(n);
+    }
+    shell.append(rail, column);
+    main.insertBefore(shell, empty);
+    shellBuilt = true;
+  }
+
   function initTopoResize() {
     const body = $("topoBody");
     if (!body || typeof ResizeObserver !== "function") return;
@@ -2057,6 +2182,7 @@
       });
     }
     updateTabs();
+    initCompactShell();
     applyLayout();
     initSectionNav();
     initPanelSettings();
