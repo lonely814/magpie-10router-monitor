@@ -113,6 +113,18 @@ export function startMockUpstream({ password = "secret", requireLogin = true } =
       json(res, 200, { connections });
       return;
     }
+    if (p === "/api/provider-nodes") {
+      json(res, 200, { nodes: [] });
+      return;
+    }
+    // Provider icons are public in 10Router; serve a 1x1 transparent PNG so
+    // local previews do not log 404s for every icon request.
+    if (p.startsWith("/providers/")) {
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+      res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+      res.end(png);
+      return;
+    }
     if (p === "/api/usage/stats") {
       json(res, 200, {
         totalRequests: 128,

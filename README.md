@@ -14,6 +14,15 @@
 | 渠道配额 | `GET /api/usage/quotas`（按需触发，30 秒内复用上一次结果） |
 | 实例信息 | `GET /api/health`、`GET /api/version`、`GET /api/auth/status` |
 
+## 布局密度
+
+顶栏的排版按钮一键在 **舒适** 与 **紧凑** 两套布局之间切换，也可以用「面板显示」弹窗里的「布局密度」分段控件切换：
+
+- **舒适**（默认）：原有间距与高度。
+- **紧凑**：压缩顶栏、卡片、拓扑、表格与配额的间距/高度，拓扑节点更小、环更扁、配额卡片更宽列数，一屏显示更多内容；字号不低于 12px。
+
+选择保存在本机服务的 `config.json` 的 `layout` 字段（`"comfortable"` / `"compact"`），刷新与重启后保持；同时镜像到 `localStorage`（键 `10r.layout`）避免首屏闪烁。也可以用 URL `?layout=compact` 临时强制（不落盘）。
+
 ## 只读边界
 
 - 本地服务只向上游发 `GET`，外加唯一一个 `POST /api/auth/login`：用面板密码换 `auth_token` 会话 Cookie。
@@ -63,10 +72,10 @@ magpie plugin add ./magpie-10router-monitor
 ## 开发与测试
 
 ```sh
-node --test test/            # 用内置 mock 10Router 跑 7 个用例
+node --test test/            # 用内置 mock 10Router 跑 8 个用例
 ```
 
-测试覆盖：未登录报告的降级、登录后快照/用量/配额归一化、错误密码只尝试一次、页面保存配置、per-start key 与 Origin/Host 校验、活跃模型家族归并、面板显示设置持久化。
+测试覆盖：未登录报告的降级、登录后快照/用量/配额归一化、错误密码只尝试一次、页面保存配置、per-start key 与 Origin/Host 校验、活跃模型家族归并、面板显示设置持久化、布局密度校验与持久化。
 
 ## 文件
 

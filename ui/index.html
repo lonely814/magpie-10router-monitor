@@ -28,6 +28,11 @@
     </div>
     <div class="topbar-right">
       <span id="connBadge" class="badge" role="status" aria-live="polite"><i class="dot"></i><span id="connText">连接中</span></span>
+      <button id="btnLayout" class="btn icon" type="button" aria-label="切换到紧凑布局" aria-pressed="false" title="切换到紧凑布局">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 5h14M3 10h14M3 15h14"/><path d="M6 3v4M12 8v4M8 13v4" opacity="0.55"/>
+        </svg>
+      </button>
       <button id="btnPanels" class="btn icon" type="button" aria-label="面板显示设置" title="面板显示设置">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/>
@@ -183,6 +188,16 @@
         </button>
       </div>
       <div class="sheet-body">
+        <div class="layout-row">
+          <div class="lr-text">
+            <span class="lr-label">布局密度</span>
+            <span class="lr-desc">紧凑模式压缩间距与高度，一屏显示更多</span>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="布局密度">
+            <button id="btnLayoutComfort" class="seg-btn" type="button" role="radio" aria-checked="true">舒适</button>
+            <button id="btnLayoutCompact" class="seg-btn" type="button" role="radio" aria-checked="false">紧凑</button>
+          </div>
+        </div>
         <p class="sheet-hint">勾选要在主页面显示的面板。设置保存在本机 Magpie 配置目录，刷新后仍然生效。</p>
         <div id="panelList" class="panel-list" role="group" aria-label="面板开关"></div>
       </div>

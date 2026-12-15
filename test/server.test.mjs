@@ -246,3 +246,41 @@ test("panel visibility: hiddenPanels honoured, validated and persisted across re
     await up.close();
   }
 });
+
+test("layout density: default comfortable, compact validated and persisted", async () => {
+  const up = await startMockUpstream({ password: "secret" });
+  const dir = mkdtempSync(path.join(tmpdir(), "t10r-"));
+  const srv = await boot(up, dir);
+  try {
+    const cfg0 = (await srv.get("/api/config")).body;
+    assert.equal(cfg0.layout, "comfortable");
+    assert.deepEqual(cfg0.layouts, ["comfortable", "compact"]);
+
+    // Compact saves and keeps the connection settings untouched.
+    const saved = await fetch(srv.base + "/api/config", {
+      method: "POST",
+      headers: { "x-10r-monitor-key": srv.key, "content-type": "application/json" },
+      body: JSON.stringify({ layout: "compact" }),
+    }).then((r) => r.json());
+    assert.equal(saved.layout, "compact");
+    assert.equal(saved.hasPassword, true);
+    assert.equal(saved.endpoint, up.endpoint);
+
+    // Unknown values are rejected with 400, not silently stored.
+    const bad = await fetch(srv.base + "/api/config", {
+      method: "POST",
+      headers: { "x-10r-monitor-key": srv.key, "content-type": "application/json" },
+      body: JSON.stringify({ layout: "dense" }),
+    });
+    assert.equal(bad.status, 400);
+
+    // Saved layout survives a restart of the local service.
+    await srv.close();
+    const srv2 = await boot(up, dir);
+    const cfg1 = (await srv2.get("/api/config")).body;
+    assert.equal(cfg1.layout, "compact");
+    await srv2.close();
+  } finally {
+    await up.close();
+  }
+});

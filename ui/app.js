@@ -41,6 +41,63 @@
   };
   state.quotaExpanded = new Set(); // conn id → 逐包明细 open
 
+  // ---- layout density (舒适 / 紧凑高密度) -----------------------------------
+  const LAYOUTS = ["comfortable", "compact"];
+  const LAYOUT_KEY = "10r.layout";
+  const forcedLayout = LAYOUTS.includes(params.get("layout")) ? params.get("layout") : "";
+  state.layout = "comfortable";
+  if (forcedLayout) {
+    state.layout = forcedLayout;
+  } else {
+    try {
+      const savedLayout = localStorage.getItem(LAYOUT_KEY);
+      if (LAYOUTS.includes(savedLayout)) state.layout = savedLayout;
+    } catch { /* storage unavailable */ }
+  }
+  // Applied before the first paint so a saved compact layout does not flash.
+  document.documentElement.dataset.layout = state.layout;
+  const isCompact = () => state.layout === "compact";
+
+  let lastAppliedLayout = "";
+  function applyLayout() {
+    const changed = lastAppliedLayout !== state.layout;
+    lastAppliedLayout = state.layout;
+    document.documentElement.dataset.layout = state.layout;
+    if (!forcedLayout) {
+      try { localStorage.setItem(LAYOUT_KEY, state.layout); } catch { /* ignore */ }
+    }
+    const compact = isCompact();
+    const btn = $("btnLayout");
+    if (btn) {
+      btn.setAttribute("aria-pressed", compact ? "true" : "false");
+      btn.setAttribute("aria-label", compact ? "切换到舒适布局" : "切换到紧凑布局");
+      btn.title = compact ? "切换到舒适布局" : "切换到紧凑布局";
+    }
+    const c = $("btnLayoutComfort");
+    const k = $("btnLayoutCompact");
+    if (c) c.setAttribute("aria-checked", compact ? "false" : "true");
+    if (k) k.setAttribute("aria-checked", compact ? "true" : "false");
+    // The bar chart height is layout-dependent; re-render it only on a real change.
+    if (changed && state.usage) renderUsage();
+  }
+
+  function setLayout(mode, { save = false } = {}) {
+    const next = LAYOUTS.includes(mode) ? mode : "comfortable";
+    const changed = next !== state.layout;
+    state.layout = next;
+    applyLayout();
+    if (changed) {
+      // The topology geometry depends on density (node size, ring height).
+      if (typeof TOPO !== "undefined" && TOPO.nodes.length && TOPO.svg && document.body.contains(TOPO.svg)) {
+        buildTopologyDom();
+      }
+      if (save && !forcedLayout) {
+        api("/api/config", { method: "POST", body: { layout: next } }).catch(() => {});
+      }
+    }
+    return changed;
+  }
+
   // ---- panel visibility (面板显示) -----------------------------------------
   // Every top-level section is a panel the reader can switch off. Order here
   // is the dialog's order and the page's order.
@@ -479,6 +536,14 @@
   const NODE_H = 44;
   const ROUTER_W = 128;
   const ROUTER_H = 46;
+  // Compact topology geometry: tighter cards and ring, more nodes per screen.
+  const COMPACT_NODE_W = 148;
+  const COMPACT_NODE_H = 34;
+  function topoMetrics() {
+    return isCompact()
+      ? { nodeW: COMPACT_NODE_W, nodeH: COMPACT_NODE_H }
+      : { nodeW: NODE_W, nodeH: NODE_H };
+  }
 
   function activeCounts() {
     const m = new Map();
@@ -501,38 +566,44 @@
 
   /** Ellipse on wide panels; router on top + 2-column grid on narrow ones. */
   function topoLayout(nodes, W) {
+    const { nodeW, nodeH } = topoMetrics();
+    const compact = isCompact();
     if (W >= 700) {
       const count = Math.max(1, nodes.length);
       // Height grows with the ring, not fixed: 3 nodes don't need 440px.
-      const H = Math.round(Math.max(270, Math.min(440, 220 + count * 16)));
-      const ringRx = Math.max(220, Math.min(W / 2 - NODE_W / 2 - 12, (count * (NODE_W + 28)) / (2 * Math.PI) + 90));
-      const rx = Math.min(ringRx, W / 2 - NODE_W / 2 - 12);
-      const ry = Math.max(96, Math.min(H / 2 - NODE_H / 2 - 8, rx * 0.44));
+      const H = compact
+        ? Math.round(Math.max(210, Math.min(330, 168 + count * 12)))
+        : Math.round(Math.max(270, Math.min(440, 220 + count * 16)));
+      const ringRx = Math.max(220, Math.min(W / 2 - nodeW / 2 - 12, (count * (nodeW + 28)) / (2 * Math.PI) + 90));
+      const rx = Math.min(ringRx, W / 2 - nodeW / 2 - 12);
+      const ry = compact
+        ? Math.max(78, Math.min(H / 2 - nodeH / 2 - 8, rx * 0.4))
+        : Math.max(96, Math.min(H / 2 - nodeH / 2 - 8, rx * 0.44));
       const cx = W / 2;
       const cy = H / 2;
       const items = nodes.map((n, i) => {
         const angle = -Math.PI / 2 + (2 * Math.PI * i) / count;
         return { node: n, x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
       });
-      return { h: H, cx, cy, items, narrow: false, cardW: NODE_W };
+      return { h: H, cx, cy, items, narrow: false, cardW: nodeW };
     }
     // Narrow: router at the top, providers in a 2-column grid below.
-    const cols = W < 360 ? 1 : 2;
-    const gapX = 8;
-    const gapY = 8;
+    const cols = W < 360 ? 1 : (compact && W >= 520 ? 3 : 2);
+    const gapX = compact ? 6 : 8;
+    const gapY = compact ? 6 : 8;
     const cardW = (W - gapX * (cols - 1)) / cols;
     const rows = Math.ceil(nodes.length / cols);
-    const top = 86;
-    const H = top + rows * (NODE_H + gapY) + 6;
+    const top = compact ? 60 : 86;
+    const H = top + rows * (nodeH + gapY) + (compact ? 4 : 6);
     const cx = W / 2;
-    const cy = 34;
+    const cy = compact ? 26 : 34;
     const items = nodes.map((n, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
       return {
         node: n,
         x: col * (cardW + gapX) + cardW / 2,
-        y: top + row * (NODE_H + gapY) + NODE_H / 2,
+        y: top + row * (nodeH + gapY) + nodeH / 2,
       };
     });
     return { h: H, cx, cy, items, narrow: true, cardW };
@@ -575,7 +646,6 @@
     TOPO.height = layout.h;
     TOPO.layout = layout;
     body.style.height = `${layout.h}px`;
-
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("class", "topo-edges");
@@ -856,13 +926,13 @@
 
     const wrap = el("div", { class: "chart-wrap" });
     const cols = el("div", {
+      class: "chart-cols",
       role: "img",
       "aria-label": `用量柱状图，共 ${buckets.length} 个时间段，峰值 ${fmtTokens(max)} tokens`,
-      style: "display:flex;align-items:flex-end;gap:3px;height:132px;padding:6px 2px 0;border-bottom:1px solid var(--hairline);",
     });
     buckets.forEach((b, i) => {
       const col = el("div", {
-        style: "flex:1 1 0;min-width:2px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;",
+        class: "chart-col",
         title: `${b.label || ""} · ${fmtTokens(b.tokens)} tokens · ${fmtCost(b.cost)}`,
       });
       const byModel = b.byModel || {};
@@ -877,14 +947,14 @@
           style: `height:${h.toFixed(2)}%;min-height:1px;background:${colorOf(fam)};border-radius:2px;`,
         }));
       }
-      if (!stacked) col.append(el("div", { style: "height:2px;background:var(--line);border-radius:1px;" }));
+      if (!stacked) col.append(el("div", { class: "chart-col-empty" }));
       cols.append(col);
     });
     wrap.append(cols);
 
     // Axis labels as HTML (12px+, accessible) rather than tiny SVG text.
     const labelRow = el("div", {
-      style: "display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px;color:var(--ink-muted);font-variant-numeric:tabular-nums;",
+      class: "chart-axis",
       "aria-hidden": "true",
     });
     const pick = [0, Math.floor((buckets.length - 1) / 2), buckets.length - 1];
@@ -1768,7 +1838,9 @@
       const cfg = await api("/api/config");
       state.config = cfg;
       if (Array.isArray(cfg.hiddenPanels)) setPanelsHidden(cfg.hiddenPanels);
+      if (LAYOUTS.includes(cfg.layout) && !forcedLayout) setLayout(cfg.layout);
     } catch { /* keep local state */ }
+    applyLayout();
     renderPanelList();
     if (typeof dlg.showModal === "function") dlg.showModal();
     else dlg.setAttribute("open", "");
@@ -1780,7 +1852,8 @@
     const status = $("panelStatus");
     const hidden = [...state.hiddenPanels];
     try {
-      await api("/api/config", { method: "POST", body: { hiddenPanels: hidden } });
+      const body = forcedLayout ? { hiddenPanels: hidden } : { hiddenPanels: hidden, layout: state.layout };
+      await api("/api/config", { method: "POST", body });
       if (status) { status.className = "status ok"; status.textContent = "已保存"; }
     } catch (e) {
       if (status) { status.className = "status bad"; status.textContent = e.message || "保存失败"; }
@@ -1796,11 +1869,16 @@
 
   async function initPanelSettings() {
     applyPanelVisibility();
+    applyLayout();
     try {
       const cfg = await api("/api/config");
       state.config = cfg;
       if (Array.isArray(cfg.hiddenPanels) && cfg.hiddenPanels.length) {
         setPanelsHidden(cfg.hiddenPanels);
+      }
+      if (LAYOUTS.includes(cfg.layout) && !forcedLayout && cfg.layout !== state.layout) {
+        // The service copy is authoritative (every change here is saved to it).
+        setLayout(cfg.layout);
       }
     } catch { /* local defaults stand */ }
   }
@@ -1897,6 +1975,12 @@
     $("btnRefresh").addEventListener("click", () => refreshAll(true));
     $("btnConfig").addEventListener("click", openConfig);
     $("btnConfigClose").addEventListener("click", closeConfig);
+    // Layout density: topbar toggle + segmented control in the panel sheet.
+    $("btnLayout").addEventListener("click", () => setLayout(isCompact() ? "comfortable" : "compact", { save: true }));
+    for (const [id, mode] of [["btnLayoutComfort", "comfortable"], ["btnLayoutCompact", "compact"]]) {
+      const b = $(id);
+      if (b) b.addEventListener("click", () => setLayout(mode, { save: false }));
+    }
     // Panel visibility settings
     $("btnPanels").addEventListener("click", openPanelsDialog);
     $("btnPanelClose").addEventListener("click", () => closePanelsDialog(true));
@@ -1973,6 +2057,7 @@
       });
     }
     updateTabs();
+    applyLayout();
     initSectionNav();
     initPanelSettings();
     initTopoResize();
