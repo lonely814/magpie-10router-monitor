@@ -955,10 +955,33 @@
     }
     const body = $("topoBody");
     const legend = document.querySelector(".topo-legend");
-    // The recent list is capped to the graph + legend height and scrolls
-    // internally, so it never stretches the panel into tall empty space.
+    // The recent list is capped to the graph + legend height, then surplus
+    // rows are dropped (not left behind a scrollbar) so the panel stays tight.
+    // Fit is computed from measured row height, not a scrollHeight loop
+    // (which can read a stale layout mid-render and over-prune).
     const h = (body?.offsetHeight || 0) + (legend ? legend.offsetHeight + 8 : 0);
-    if (h > 80) box.style.maxHeight = `${Math.round(h)}px`;
+    if (h <= 80) return;
+    box.style.maxHeight = `${Math.round(h)}px`;
+    const list = box.querySelector(".topo-recent-list");
+    const head = box.querySelector(".topo-recent-head");
+    const rows = list ? [...list.children] : [];
+    if (!list || !rows.length) return;
+    const total = Number(list.dataset.total) || rows.length;
+    const cs = getComputedStyle(box);
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const headH = head ? head.offsetHeight + 6 : 0;
+    const avail = h - pad - headH;
+    // Measure a row that can be visible right now (skip hidden ones).
+    const sample = rows.find((r) => !r.hidden) || rows[0];
+    const rowH = sample.offsetHeight || 46;
+    const fit = Math.max(1, Math.floor((avail + gap) / (rowH + gap)));
+    // Hide surplus rows instead of removing them, so a later re-measure (after
+    // fonts/layout settle or on resize) can bring them back.
+    rows.forEach((r, i) => { r.hidden = i >= fit; });
+    const shown = Math.min(fit, rows.length);
+    const note = head ? head.querySelector(".panel-note") : null;
+    if (note) note.textContent = shown < total ? `${shown} / ${total} 条` : `${total} 条`;
   }
 
   function renderTopoRecent(snap) {
@@ -975,10 +998,10 @@
       el("h3", { text: "最近的请求" }),
       el("span", { class: "panel-note", text: `${recent.length} 条` }),
     ));
-    const list = el("div", { class: "topo-recent-list" });
+    const list = el("div", { class: "topo-recent-list", "data-total": String(recent.length) });
     // Compact single-line rows; the count matches the graph column height so
     // the list never overflows or stretches the topology panel.
-    for (const r of recent.slice(0, 8)) {
+    for (const r of recent.slice(0, 14)) {
       const ok = r.status === "ok";
       list.append(el("div", { class: "topo-recent-row", title: `${r.display || r.model}${r.provider ? ` · ${providerLabel(r.provider)}` : ""} · ${fmtTime(r.timestamp)}` },
         el("span", { class: "tr-model", text: r.display || r.model || "—" }),
