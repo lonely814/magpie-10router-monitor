@@ -99,6 +99,7 @@
         renderProviders(state.snapshot);
         renderTopoRecent(state.snapshot);
       }
+      syncTopoRecentHeight();
       // Expose the state for CSS-driven modules and the next render pass.
       document.documentElement.dataset.compact = next === "compact" ? "true" : "false";
       if (save && !forcedLayout) {
@@ -709,6 +710,7 @@
     TOPO.height = layout.h;
     TOPO.layout = layout;
     body.style.height = `${layout.h}px`;
+    syncTopoRecentHeight();
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("class", "topo-edges");
@@ -942,6 +944,23 @@
   // Compact topology panel is split left/right: the graph on the left and
   // "最近的请求" (model · 输入/输出 · 时间) on the right, like 10Router's
   // own usage topology card.
+  // Keep the 最近的请求 column the same height as the graph stage so the
+  // topology panel never stretches into a tall empty block; extra rows scroll.
+  function syncTopoRecentHeight() {
+    const box = $("topoRecent");
+    if (!box) return;
+    if (!isCompact()) {
+      box.style.maxHeight = "";
+      return;
+    }
+    const body = $("topoBody");
+    const legend = document.querySelector(".topo-legend");
+    // The recent list is capped to the graph + legend height and scrolls
+    // internally, so it never stretches the panel into tall empty space.
+    const h = (body?.offsetHeight || 0) + (legend ? legend.offsetHeight + 8 : 0);
+    if (h > 80) box.style.maxHeight = `${Math.round(h)}px`;
+  }
+
   function renderTopoRecent(snap) {
     const box = $("topoRecent");
     if (!box) return;
@@ -970,6 +989,7 @@
       ));
     }
     box.append(list);
+    syncTopoRecentHeight();
   }
 
   function renderTopology(snap) {

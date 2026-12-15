@@ -924,6 +924,7 @@ dialog.sheet::backdrop { background: rgba(12, 12, 14, 0.42); }
 
 /* ---- topology: split stage + 最近的请求 (compact only) ---- */
 .topo-split { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+:root[data-layout="compact"] .topo-split { align-items: start; }
 .topo-stage { min-width: 0; }
 .topo-recent { display: none; }
 
@@ -940,9 +941,8 @@ dialog.sheet::backdrop { background: rgba(12, 12, 14, 0.42); }
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--surface-pane);
-  align-self: stretch;
+  align-self: start;
   align-content: start;
-  max-height: 100%;
   overflow: auto;
 }
 :root[data-layout="compact"] .topo-recent[hidden] { display: none; }
