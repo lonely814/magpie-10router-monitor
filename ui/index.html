@@ -95,17 +95,22 @@
         <span class="spacer"></span>
         <span id="topoLiveBadge" class="badge" role="status" aria-live="polite"><i class="dot"></i><span id="topoLiveText">实时</span></span>
       </div>
-      <div id="topoBody" class="topo-body loading" aria-hidden="true">
-        <div class="sk w80"></div><div class="sk w60"></div><div class="sk w40"></div>
+      <div class="topo-split">
+        <div class="topo-stage">
+          <div id="topoBody" class="topo-body loading" aria-hidden="true">
+            <div class="sk w80"></div><div class="sk w60"></div><div class="sk w40"></div>
+          </div>
+          <div class="topo-legend" aria-hidden="true">
+            <span class="key"><i class="sw is-live"></i>请求在途</span>
+            <span class="key"><i class="sw is-last"></i>最近调用</span>
+            <span class="key"><i class="sw is-err"></i>异常</span>
+            <span class="key"><i class="sw is-idle"></i>已启用</span>
+            <span class="key"><i class="sw is-free"></i>免费 / 免登录</span>
+          </div>
+          <div id="topoDetails" class="topo-details" hidden></div>
+        </div>
+        <aside id="topoRecent" class="topo-recent" aria-label="最近的请求" hidden></aside>
       </div>
-      <div class="topo-legend" aria-hidden="true">
-        <span class="key"><i class="sw is-live"></i>请求在途</span>
-        <span class="key"><i class="sw is-last"></i>最近调用</span>
-        <span class="key"><i class="sw is-err"></i>异常</span>
-        <span class="key"><i class="sw is-idle"></i>已启用</span>
-        <span class="key"><i class="sw is-free"></i>免费 / 免登录</span>
-      </div>
-      <div id="topoDetails" class="topo-details" hidden></div>
     </section>
 
     <section class="panel" id="families" aria-labelledby="familiesTitle" data-od-id="families">

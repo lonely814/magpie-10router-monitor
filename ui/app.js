@@ -95,7 +95,10 @@
       if (typeof TOPO !== "undefined" && TOPO.nodes.length && TOPO.svg && document.body.contains(TOPO.svg)) {
         buildTopologyDom();
       }
-      if (state.snapshot) renderProviders(state.snapshot);
+      if (state.snapshot) {
+        renderProviders(state.snapshot);
+        renderTopoRecent(state.snapshot);
+      }
       // Expose the state for CSS-driven modules and the next render pass.
       document.documentElement.dataset.compact = next === "compact" ? "true" : "false";
       if (save && !forcedLayout) {
@@ -596,9 +599,10 @@
   const NODE_H = 44;
   const ROUTER_W = 128;
   const ROUTER_H = 46;
-  // Compact topology geometry: tighter cards and ring, more nodes per screen.
-  const COMPACT_NODE_W = 148;
-  const COMPACT_NODE_H = 34;
+  // Compact topology geometry: slightly tighter ring, but cards stay natural
+  // sized buttons (never fixed-width), so labels never wrap or deform.
+  const COMPACT_NODE_W = 164;
+  const COMPACT_NODE_H = 40;
   function topoMetrics() {
     return isCompact()
       ? { nodeW: COMPACT_NODE_W, nodeH: COMPACT_NODE_H }
@@ -624,45 +628,20 @@
     return { active, error, last };
   }
 
-  /** Ellipse on wide panels; compact bus; router on top + grid on narrow ones. */
+  /** Ellipse on wide panels; router on top + grid when narrow. */
   function topoLayout(nodes, W) {
     const { nodeW, nodeH } = topoMetrics();
     const compact = isCompact();
-    if (compact && W >= 560) {
-      // Compact bus: router sits at the left edge, providers list out in a
-      // dense multi-column grid on the right, edges fan horizontally.
-      const count = Math.max(1, nodes.length);
-      const cols = W >= 740 ? 3 : 2;
-      const gapX = 8, gapY = 6;
-      const cardH = 32;
-      const left = 196;
-      const cardW = Math.max(150, (W - left - gapX * (cols - 1)) / cols);
-      const rows = Math.ceil(count / cols);
-      const H = Math.max(104, rows * cardH + (rows - 1) * gapY + 20);
-      const cx = 78;
-      const cy = H / 2;
-      const items = nodes.map((n, i) => {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        return {
-          node: n,
-          x: left + col * (cardW + gapX) + cardW / 2,
-          y: 10 + row * (cardH + gapY) + cardH / 2,
-        };
-      });
-      return { h: H, cx, cy, items, narrow: false, bus: true, cardW };
-    }
-    if (W >= 700) {
+    const minRing = compact ? 520 : 700;
+    if (W >= minRing) {
       const count = Math.max(1, nodes.length);
       // Height grows with the ring, not fixed: 3 nodes don't need 440px.
       const H = compact
-        ? Math.round(Math.max(210, Math.min(330, 168 + count * 12)))
+        ? Math.round(Math.max(250, Math.min(360, 196 + count * 14)))
         : Math.round(Math.max(270, Math.min(440, 220 + count * 16)));
-      const ringRx = Math.max(220, Math.min(W / 2 - nodeW / 2 - 12, (count * (nodeW + 28)) / (2 * Math.PI) + 90));
+      const ringRx = Math.max(180, Math.min(W / 2 - nodeW / 2 - 12, (count * (nodeW + 24)) / (2 * Math.PI) + 80));
       const rx = Math.min(ringRx, W / 2 - nodeW / 2 - 12);
-      const ry = compact
-        ? Math.max(78, Math.min(H / 2 - nodeH / 2 - 8, rx * 0.4))
-        : Math.max(96, Math.min(H / 2 - nodeH / 2 - 8, rx * 0.44));
+      const ry = Math.max(compact ? 80 : 96, Math.min(H / 2 - nodeH / 2 - 8, rx * (compact ? 0.42 : 0.44)));
       const cx = W / 2;
       const cy = H / 2;
       const items = nodes.map((n, i) => {
@@ -672,15 +651,15 @@
       return { h: H, cx, cy, items, narrow: false, cardW: nodeW };
     }
     // Narrow: router at the top, providers in a 2-column grid below.
-    const cols = W < 360 ? 1 : (compact && W >= 520 ? 3 : 2);
-    const gapX = compact ? 6 : 8;
-    const gapY = compact ? 6 : 8;
+    const cols = W < 360 ? 1 : 2;
+    const gapX = 8;
+    const gapY = 8;
     const cardW = (W - gapX * (cols - 1)) / cols;
     const rows = Math.ceil(nodes.length / cols);
-    const top = compact ? 60 : 86;
-    const H = top + rows * (nodeH + gapY) + (compact ? 4 : 6);
+    const top = compact ? 74 : 86;
+    const H = top + rows * (nodeH + gapY) + 6;
     const cx = W / 2;
-    const cy = compact ? 26 : 34;
+    const cy = compact ? 28 : 34;
     const items = nodes.map((n, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
@@ -750,7 +729,7 @@
         "aria-pressed": "false",
         "data-provider": n.provider,
         title: `${n.name} · 点击查看该渠道明细`,
-        style: `left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px;--node-color:${n.color || "#6b7280"};${layout.narrow || layout.bus ? `width:${(layout.cardW - 2).toFixed(1)}px;` : ""}`,
+        style: `left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px;--node-color:${n.color || "#6b7280"};${layout.narrow ? `width:${(layout.cardW - 2).toFixed(1)}px;` : ""}`,
       },
         topoIcon(n),
         el("span", { class: "t-name", text: n.label || n.name }),
@@ -804,14 +783,6 @@
   function edgePathFor(x, y) {
     const L = TOPO.layout;
     if (!L) return "";
-    // Compact bus: edges start at the router's right edge and land on the
-    // left edge of every provider card, so the grid reads as one fan-out.
-    if (L.bus) {
-      const sx = L.cx + (TOPO.routerHalf || 58);
-      const ex = x - L.cardW / 2;
-      const mid = (sx + ex) / 2;
-      return `M ${sx.toFixed(1)} ${L.cy.toFixed(1)} C ${mid.toFixed(1)} ${L.cy.toFixed(1)}, ${mid.toFixed(1)} ${y.toFixed(1)}, ${ex.toFixed(1)} ${y.toFixed(1)}`;
-    }
     // Narrow panels stack the cards in a grid; a spoke per card would read as
     // a chain through the cards, so the card's own active glow carries state.
     if (L.narrow) return "";
@@ -957,9 +928,54 @@
     }
   }
 
+  function fmtAgo(iso) {
+    if (!iso) return "—";
+    const t = new Date(iso).getTime();
+    if (!Number.isFinite(t)) return "—";
+    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 60) return `${s} 秒前`;
+    if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+    if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+    return `${Math.floor(s / 86400)} 天前`;
+  }
+
+  // Compact topology panel is split left/right: the graph on the left and
+  // "最近的请求" (model · 输入/输出 · 时间) on the right, like 10Router's
+  // own usage topology card.
+  function renderTopoRecent(snap) {
+    const box = $("topoRecent");
+    if (!box) return;
+    clear(box);
+    const recent = snap?.sections?.today?.recent;
+    if (!Array.isArray(recent) || !recent.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    box.append(el("div", { class: "topo-recent-head" },
+      el("h3", { text: "最近的请求" }),
+      el("span", { class: "panel-note", text: `${recent.length} 条` }),
+    ));
+    const list = el("div", { class: "topo-recent-list" });
+    for (const r of recent.slice(0, 14)) {
+      const ok = r.status === "ok";
+      list.append(el("div", { class: "topo-recent-row", title: `${r.display || r.model}${r.provider ? ` · ${providerLabel(r.provider)}` : ""} · ${fmtTime(r.timestamp)}` },
+        el("span", { class: "tr-model", text: r.display || r.model || "—" }),
+        el("span", { class: "tr-io" },
+          el("span", { class: "in", text: `↑${fmtInt(r.promptTokens)}` }),
+          el("span", { class: "out", text: `↓${fmtInt(r.completionTokens)}` }),
+        ),
+        ok ? null : el("span", { class: "tr-err", text: "失败" }),
+        el("span", { class: "tr-time", text: fmtAgo(r.timestamp) }),
+      ));
+    }
+    box.append(list);
+  }
+
   function renderTopology(snap) {
     const body = $("topoBody");
     if (!body) return;
+    renderTopoRecent(snap);
     const topo = snap?.sections?.topology;
     const note = $("topoNote");
     if (snap?.configured === false) {
