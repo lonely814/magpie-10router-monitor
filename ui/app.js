@@ -976,7 +976,9 @@
       el("span", { class: "panel-note", text: `${recent.length} 条` }),
     ));
     const list = el("div", { class: "topo-recent-list" });
-    for (const r of recent.slice(0, 14)) {
+    // Compact single-line rows; the count matches the graph column height so
+    // the list never overflows or stretches the topology panel.
+    for (const r of recent.slice(0, 8)) {
       const ok = r.status === "ok";
       list.append(el("div", { class: "topo-recent-row", title: `${r.display || r.model}${r.provider ? ` · ${providerLabel(r.provider)}` : ""} · ${fmtTime(r.timestamp)}` },
         el("span", { class: "tr-model", text: r.display || r.model || "—" }),

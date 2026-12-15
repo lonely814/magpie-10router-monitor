@@ -1,6 +1,6 @@
 {
   "name": "magpie-10router-monitor",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Read-only monitor page for a 10Router / 9Router gateway inside Magpie: channel breakers, account health, usage and quota.",
   "type": "module",
   "main": "./index.mjs",
