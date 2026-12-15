@@ -929,10 +929,22 @@ dialog.sheet::backdrop { background: rgba(12, 12, 14, 0.42); }
 .topo-recent { display: none; }
 
 /* Compact: graph and recent-requests list sit side by side; nodes keep their
-   natural button shape (no fixed width), so labels never wrap or deform. */
+   natural button shape (no fixed width), so labels never wrap or deform.
+   The panel is given the left rail's height by JS (min-height), so the split
+   stretches to fill it and the recent column shows as many rows as fit. */
+:root[data-layout="compact"] #topology {
+  display: flex;
+  flex-direction: column;
+}
 :root[data-layout="compact"] .topo-split {
   grid-template-columns: minmax(0, 1fr) minmax(230px, 280px);
+  flex: 1 1 auto;
+  align-items: stretch;
+  min-height: 0;
 }
+:root[data-layout="compact"] .topo-stage { display: flex; flex-direction: column; min-width: 0; }
+:root[data-layout="compact"] .topo-body { flex: 0 0 auto; }
+:root[data-layout="compact"] .topo-legend { flex: 0 0 auto; }
 :root[data-layout="compact"] .topo-recent {
   display: grid;
   gap: 6px;
@@ -941,7 +953,7 @@ dialog.sheet::backdrop { background: rgba(12, 12, 14, 0.42); }
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--surface-pane);
-  align-self: start;
+  align-self: stretch;
   align-content: start;
   overflow: auto;
 }

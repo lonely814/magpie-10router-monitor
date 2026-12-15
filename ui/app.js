@@ -99,6 +99,7 @@
         renderProviders(state.snapshot);
         renderTopoRecent(state.snapshot);
       }
+      syncTopoHeightToRail();
       syncTopoRecentHeight();
       // Expose the state for CSS-driven modules and the next render pass.
       document.documentElement.dataset.compact = next === "compact" ? "true" : "false";
@@ -630,19 +631,23 @@
   }
 
   /** Ellipse on wide panels; router on top + grid when narrow. */
-  function topoLayout(nodes, W) {
+  function topoLayout(nodes, W, forcedH = 0) {
     const { nodeW, nodeH } = topoMetrics();
     const compact = isCompact();
     const minRing = compact ? 520 : 700;
     if (W >= minRing) {
       const count = Math.max(1, nodes.length);
       // Height grows with the ring, not fixed: 3 nodes don't need 440px.
-      const H = compact
+      // In compact the stage matches the left rail height, so the ring gets
+      // that full height and nodes breathe instead of hugging the center.
+      const baseH = compact
         ? Math.round(Math.max(250, Math.min(360, 196 + count * 14)))
         : Math.round(Math.max(270, Math.min(440, 220 + count * 16)));
+      const H = forcedH > 200 ? Math.round(forcedH) : baseH;
       const ringRx = Math.max(180, Math.min(W / 2 - nodeW / 2 - 12, (count * (nodeW + 24)) / (2 * Math.PI) + 80));
       const rx = Math.min(ringRx, W / 2 - nodeW / 2 - 12);
-      const ry = Math.max(compact ? 80 : 96, Math.min(H / 2 - nodeH / 2 - 8, rx * (compact ? 0.42 : 0.44)));
+      const ryMax = H / 2 - nodeH / 2 - 14;
+      const ry = Math.max(compact ? 80 : 96, Math.min(ryMax, rx * (compact ? 0.68 : 0.44)));
       const cx = W / 2;
       const cy = H / 2;
       const items = nodes.map((n, i) => {
@@ -705,7 +710,9 @@
       return;
     }
     const W = Math.max(320, body.clientWidth || 900);
-    const layout = topoLayout(nodes, W);
+    const forcedH = compactTopoBodyHeight();
+    TOPO.forced = forcedH > 0;
+    const layout = topoLayout(nodes, W, forcedH);
     TOPO.width = W;
     TOPO.height = layout.h;
     TOPO.layout = layout;
@@ -946,6 +953,48 @@
   // own usage topology card.
   // Keep the 最近的请求 column the same height as the graph stage so the
   // topology panel never stretches into a tall empty block; extra rows scroll.
+  // In compact mode the topology panel matches the sticky left rail height so
+  // the graph has room to breathe and the recent list can show more rows.
+  // Below 1080px the rail folds above the main column, so the match is off.
+  let lastRailH = 0;
+  const TOPO_MIN_H = 320; // never let the graph collapse when the rail is short
+  const TOPO_MAX_H = 720;
+  function syncTopoHeightToRail() {
+    const panel = $("topology");
+    const rail = $("compactRail");
+    if (!panel || !rail) return 0;
+    if (!isCompact() || window.innerWidth <= 1080) {
+      panel.style.minHeight = "";
+      lastRailH = 0;
+      return 0;
+    }
+    const railH = Math.round(rail.getBoundingClientRect().height);
+    if (railH < 120) return 0;
+    lastRailH = railH;
+    // Match the rail exactly when it is tall enough; otherwise keep a usable
+    // minimum height for the graph instead of shrinking to the tiny rail.
+    if (railH >= TOPO_MIN_H) panel.style.minHeight = `${railH}px`;
+    else panel.style.minHeight = "";
+    return railH;
+  }
+
+  // Body height that makes the topology panel fill the rail target. Computed
+  // from the rail height (not from the panel's current height), so hiding a
+  // rail panel never feeds back into a runaway height.
+  function compactTopoBodyHeight() {
+    const panel = $("topology");
+    if (!panel || !isCompact() || !lastRailH) return 0;
+    const target = Math.min(TOPO_MAX_H, Math.max(lastRailH, TOPO_MIN_H));
+    const cs = getComputedStyle(panel);
+    const inner = target - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    const head = panel.querySelector(".panel-head");
+    const legend = document.querySelector(".topo-legend");
+    const headH = head ? head.offsetHeight + 10 : 0;
+    const legendH = legend ? legend.offsetHeight + 8 : 0;
+    const h = inner - headH - legendH;
+    return h > 200 ? h : 200;
+  }
+
   function syncTopoRecentHeight() {
     const box = $("topoRecent");
     if (!box) return;
@@ -1020,6 +1069,7 @@
   function renderTopology(snap) {
     const body = $("topoBody");
     if (!body) return;
+    syncTopoHeightToRail();
     renderTopoRecent(snap);
     const topo = snap?.sections?.topology;
     const note = $("topoNote");
@@ -2082,6 +2132,28 @@
       }, 120);
     });
     ro.observe(body);
+
+    // Compact: follow left-rail height changes (font load, families resize,
+    // window width crossing the 1080px breakpoint).
+    const reflowTopo = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const railH = syncTopoHeightToRail();
+        if (!TOPO.nodes.length || !TOPO.svg) return;
+        const want = compactTopoBodyHeight();
+        // Rail matched: keep the graph filling the panel. Rail gone (narrow
+        // window / comfortable): drop the forced height and rebuild natural.
+        if (railH && Math.abs((TOPO.height || 0) - want) > 24) buildTopologyDom();
+        else if (!railH && TOPO.forced) buildTopologyDom();
+        else syncTopoRecentHeight();
+      }, 150);
+    };
+    window.addEventListener("resize", reflowTopo);
+    const rail = $("compactRail");
+    if (rail) {
+      const rro = new ResizeObserver(reflowTopo);
+      rro.observe(rail);
+    }
   }
 
   // ---- topology live stream (SSE via the local service) -------------------
