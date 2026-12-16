@@ -6,11 +6,12 @@ import path from "node:path";
 import { startServer } from "../lib/server.mjs";
 import { startMockUpstream } from "./mock-upstream.mjs";
 
-async function boot(upstream, dir = mkdtempSync(path.join(tmpdir(), "t10r-"))) {
+async function boot(upstream, dir = mkdtempSync(path.join(tmpdir(), "t10r-")), extra = {}) {
   const srv = await startServer({
     port: 0,
     configDir: dir,
     options: { endpoint: upstream.endpoint, password: upstream.password },
+    ...extra,
   });
   const base = `http://127.0.0.1:${srv.port}`;
   const html = await fetch(base + "/").then((r) => r.text());
@@ -281,6 +282,143 @@ test("layout density: default comfortable, compact validated and persisted", asy
     assert.equal(cfg1.layout, "compact");
     await srv2.close();
   } finally {
+    await up.close();
+  }
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(check, { timeout = 4000, step = 25 } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    if (Date.now() > end) throw new Error("condition not met in time");
+    await sleep(step);
+  }
+}
+async function keyFor(srv) {
+  const html = await fetch(`http://127.0.0.1:${srv.port}/`).then((r) => r.text());
+  return /name="10r-monitor-key" content="([^"]+)"/.exec(html)[1];
+}
+
+test("usage per key: grouped by name, masked value only, never the key or its digest", async () => {
+  const up = await startMockUpstream({ password: "secret" });
+  const srv = await boot(up);
+  try {
+    const u = (await srv.get("/api/usage?period=today")).body;
+    const keys = u.summary.byKey;
+    assert.equal(keys.length, 2);
+    // "Agent A" (610k tokens over two models) sorts before "CLI".
+    assert.equal(keys[0].name, "Agent A");
+    assert.equal(keys[0].masked, "sk-496f00***9x2q");
+    assert.equal(keys[0].requests, 80);
+    assert.deepEqual(keys[0].models.map((m) => m.model), ["Claude Sonnet 5", "GLM-5.3"]);
+    assert.equal(keys[1].name, "CLI");
+    const raw = JSON.stringify(u) + JSON.stringify((await srv.get("/api/snapshot")).body);
+    assert.ok(!raw.includes("sk-raw-secret-value"), "the raw key never leaves the service");
+    assert.ok(!/apiKeyHash|apiKeyKey|hash-a|hash-b/.test(raw), "the key digest is dropped");
+  } finally {
+    await srv.close();
+    await up.close();
+  }
+});
+
+test("duty log: items open and close with the instance; a restart leaves a gap marker and keeps history", async () => {
+  const up = await startMockUpstream({ password: "secret" });
+  const dir = mkdtempSync(path.join(tmpdir(), "t10r-"));
+  const fast = { sampleIntervalMs: 20, sampleGapMs: 150 };
+  const srv = await boot(up, dir, fast);
+  try {
+    const first = (await srv.get("/api/events")).body;
+    // conn-4 is disabled, so its expired token is a choice, not an item.
+    assert.deepEqual(
+      first.issues.map((i) => i.key).sort(),
+      ["breaker:codebuddy", "cooldown:claude:conn-2", "locked:codebuddy:conn-3", "update:1.8.8"],
+    );
+    assert.ok(first.issues.every((i) => i.since), "every open item says since when");
+    assert.equal(first.issues.find((i) => i.kind === "locked").severity, "high");
+    assert.equal(first.issues.find((i) => i.kind === "update").severity, "info");
+
+    // A healthy account loses its login: the item appears without anyone
+    // opening the page.
+    up.state.connections[0].testStatus = "needs-reauth";
+    up.state.connections[0].lastError = "refresh token expired";
+    await waitFor(async () => (await srv.get("/api/events")).body.issues.some((i) => i.key === "reauth:claude:conn-1"));
+
+    // ...and recovers: the event closes and keeps its duration.
+    up.state.connections[0].testStatus = "active";
+    const closed = await waitFor(async () =>
+      (await srv.get("/api/events")).body.events.find((e) => e.key === "reauth:claude:conn-1" && e.end),
+    );
+    assert.ok(closed.start < closed.end);
+  } finally {
+    await srv.close();
+  }
+
+  // A new service on the same data dir: history is still there, the downtime
+  // is recorded as 采样中断, and nothing recovered in between is resurrected.
+  await sleep(250);
+  const srv2 = await boot(up, dir, fast);
+  try {
+    const again = (await srv2.get("/api/events")).body;
+    assert.ok(again.events.some((e) => e.key === "reauth:claude:conn-1" && e.end), "history survives a restart");
+    assert.ok(again.events.some((e) => e.kind === "gap"), "the restart is a gap marker");
+    assert.ok(again.issues.some((i) => i.key === "breaker:codebuddy"), "still-open items survive a restart");
+    assert.ok(again.issues.every((i) => !i.key.startsWith("reauth:")), "recovered items stay closed");
+
+    // Clearing drops the history and keeps what is still open.
+    const cleared = await fetch(srv2.base + "/api/events/clear", {
+      method: "POST",
+      headers: { "x-10r-monitor-key": srv2.key },
+    }).then((r) => r.json());
+    assert.equal(cleared.events.filter((e) => e.end !== null || e.kind === "gap").length, 0);
+    assert.ok(cleared.issues.length > 0);
+  } finally {
+    await srv2.close();
+    await up.close();
+  }
+});
+
+test("duty log: an unreachable instance is one critical item; an unconfigured plugin logs nothing", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "t10r-"));
+  const srv = await startServer({
+    port: 0,
+    configDir: dir,
+    options: { endpoint: "http://127.0.0.1:9", password: "x" },
+    sampleIntervalMs: 50,
+  });
+  try {
+    const key = await keyFor(srv);
+    const d = await fetch(`http://127.0.0.1:${srv.port}/api/events`, { headers: { "x-10r-monitor-key": key } }).then((r) => r.json());
+    assert.deepEqual(d.issues.map((i) => i.key), ["instance:unreachable"]);
+    assert.equal(d.issues[0].severity, "critical");
+  } finally {
+    await srv.close();
+  }
+  const { detectIssues } = await import("../lib/model.mjs");
+  assert.deepEqual(detectIssues({ configured: false }), []);
+});
+
+test("duty log: a rejected password is held, not retried on every sample", async () => {
+  const up = await startMockUpstream({ password: "secret" });
+  const dir = mkdtempSync(path.join(tmpdir(), "t10r-"));
+  const srv = await startServer({
+    port: 0,
+    configDir: dir,
+    options: { endpoint: up.endpoint, password: "wrong" },
+    sampleIntervalMs: 15,
+  });
+  try {
+    const key = await keyFor(srv);
+    for (let i = 0; i < 3; i++) {
+      await fetch(`http://127.0.0.1:${srv.port}/api/snapshot?refresh=1`, { headers: { "x-10r-monitor-key": key } }).then((r) => r.json());
+    }
+    const d = await fetch(`http://127.0.0.1:${srv.port}/api/events`, { headers: { "x-10r-monitor-key": key } }).then((r) => r.json());
+    assert.ok(d.issues.some((i) => i.kind === "auth-failed" && i.severity === "critical"));
+    const attempts = up.state.calls.filter((c) => c.startsWith("POST /api/auth/login")).length;
+    assert.equal(attempts, 1, "one login attempt across every sample");
+  } finally {
+    await srv.close();
     await up.close();
   }
 });

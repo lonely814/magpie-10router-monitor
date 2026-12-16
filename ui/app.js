@@ -33,6 +33,9 @@
     usagePeriod: "today",
     quotas: null,
     quotasLoaded: false,
+    duty: null,
+    dutyExpanded: false,
+    dutyEventsOpen: false,
     busy: false,
     keyRejected: false,
     pollTimer: 0,
@@ -114,6 +117,7 @@
   // Every top-level section is a panel the reader can switch off. Order here
   // is the dialog's order and the page's order.
   const PANELS = [
+    { id: "duty", label: "值守", desc: "需要处理的事项与最近发生的异常" },
     { id: "overview", label: "概览", desc: "今日请求、Tokens、熔断与需关注账号" },
     { id: "topology", label: "调用拓扑", desc: "渠道实时调用关系与在途请求" },
     { id: "families", label: "活跃模型家族", desc: "按厂商汇总今日模型用量" },
@@ -1297,6 +1301,25 @@
       ], provRows, "没有供应商用量。"));
     }
 
+    // Who is calling what: usage per virtual key (name + masked value only).
+    const keyRows = s?.byKey || [];
+    if (keyRows.length) {
+      rightCol.append(subhead("按 Key 用量", el("span", { class: "subhead-note", text: "只显示名称与掩码" })));
+      rightCol.append(dataTable([
+        {
+          label: "Key",
+          render: (r) => el("span", { class: "key-name" },
+            el("span", { text: r.name === "Local (No API Key)" ? "无 Key（本地调用）" : r.name }),
+            r.masked && r.masked !== r.name ? el("span", { class: "key-masked", text: r.masked }) : null,
+          ),
+        },
+        { label: "请求", num: true, render: (r) => fmtInt(r.requests) },
+        { label: "Tokens", num: true, render: (r) => fmtTokens(r.tokens) },
+        { label: "成本", num: true, render: (r) => fmtCost(r.cost, { approx: true }) },
+        { label: "主要模型", render: (r) => `${(r.models || []).slice(0, 2).map((m) => m.model).join("、")}${(r.models || []).length > 2 ? ` 等 ${(r.models || []).length} 个` : ""}` },
+      ], keyRows, "该时间范围内没有 Key 用量记录。"));
+    }
+
     if (u.period === "today" && s?.recent?.length) {
       rightCol.append(subhead("最近请求", el("span", { class: "subhead-note", text: "最近 " + Math.min(s.recent.length, 10) + " 条" })));
       rightCol.append(dataTable([
@@ -1847,6 +1870,177 @@
     hideBanner();
   }
 
+  // ---- duty (值守): what needs attention now, and what happened -----------
+  // The local service samples 10Router in the background and keeps an event
+  // log; this panel shows the open items ("需要处理") beside that log, so the
+  // reader sees a fault on arrival and can read what happened while away.
+  const DUTY_PREVIEW = 6;
+  const ISSUE_TONE = { critical: 3, high: 2, medium: 1, info: 0 };
+  // Timestamp until which "清空记录" confirms instead of clearing.
+  let dutyClearArmed = 0;
+  function fmtSpan(ms) {
+    if (!Number.isFinite(ms) || ms < 60_000) return "不到 1 分钟";
+    const m = Math.floor(ms / 60_000);
+    if (m < 60) return `${m} 分钟`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h} 小时${m % 60 ? ` ${m % 60} 分` : ""}`;
+    return `${Math.floor(h / 24)} 天${h % 24 ? ` ${h % 24} 小时` : ""}`;
+  }
+  // HH:mm today, M/D HH:mm for anything older.
+  function fmtStamp(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    const now = new Date();
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    return sameDay ? fmtTime(iso).slice(0, 5) : fmtDateTime(iso);
+  }
+  const msUntil = (iso) => {
+    const t = new Date(iso).getTime();
+    return Number.isFinite(t) ? t : 0;
+  };
+
+  function renderDuty(d, errMsg) {
+    const body = $("dutyBody");
+    const badge = $("dutyBadge");
+    if (!body || !badge) return;
+    const note = $("dutyNote");
+    const panel = $("duty");
+    clear(body);
+    body.className = "duty-body";
+    setLoading(body, false);
+    const setBadge = (kind, text) => {
+      badge.className = `badge ${kind ? `is-${kind}` : ""}`;
+      $("dutyBadgeText").textContent = text;
+    };
+    // A re-render rebuilds the buttons, so a pending confirmation is dropped.
+    dutyClearArmed = 0;
+    if (!d) {
+      note.textContent = "";
+      setBadge(errMsg ? "bad" : "", errMsg ? "读取失败" : "等待采样");
+      body.append(errBox({ message: errMsg || "等待第一次采样。" }, "值守记录暂不可读"));
+      return;
+    }
+    const issues = Array.isArray(d.issues) ? d.issues : [];
+    // The two lists split by state so nothing is said twice: "需要处理" holds
+    // what is still open, "最近事件" what has ended (plus sampling gaps).
+    const events = (Array.isArray(d.events) ? d.events : []).filter((e) => e.end !== null);
+    const actionable = issues.filter((i) => i.severity !== "info").length;
+    const worst = issues.reduce((rank, i) => Math.max(rank, ISSUE_TONE[i.severity] ?? -1), -1);
+    if (worst === 3) setBadge("bad", "实例异常");
+    else if (actionable) setBadge("warn", `${actionable} 项需要处理`);
+    else setBadge("ok", issues.length ? "运行正常" : "一切正常");
+    const everySec = (d.intervalMs || 30_000) / 1000;
+    note.textContent = d.lastSampleAt
+      ? `最近采样 ${fmtAgo(d.lastSampleAt)} · 后台每 ${everySec >= 1 ? Math.round(everySec) : everySec.toFixed(1)} 秒`
+      : "尚未采样";
+
+    const grid = el("div", { class: "duty-grid" });
+
+    // ---- 需要处理 ----
+    const issuesCol = el("div", { class: "duty-col" });
+    issuesCol.append(el("div", { class: "subhead" },
+      el("h3", { text: "需要处理" }),
+      el("span", { class: "subhead-note", text: issues.length ? `${issues.length} 项` : "" }),
+    ));
+    if (!issues.length) {
+      issuesCol.append(el("div", { class: "duty-empty" },
+        el("span", { class: "duty-empty-dot", "aria-hidden": "true" }),
+        state.snapshot?.configured === false ? "填写 10Router 地址后开始值守" : "当前没有需要处理的事项",
+      ));
+    } else {
+      const list = el("ul", { class: "duty-list" });
+      for (const i of issues) {
+        const meta = [];
+        if (i.detail) meta.push(i.detail);
+        if (i.until) meta.push(`至 ${fmtStamp(i.until)}`);
+        list.append(el("li", { class: `duty-item is-${i.severity}` },
+          el("i", { class: "duty-dot", "aria-hidden": "true" }),
+          el("div", { class: "duty-item-main" },
+            el("div", { class: "duty-item-title" }, i.title, i.subject ? el("span", { class: "duty-subject", text: i.subject }) : null),
+            meta.length ? el("div", { class: "duty-item-meta", text: meta.join(" · ") }) : null,
+          ),
+          el("span", { class: "duty-since", text: `已持续 ${fmtSpan(Date.now() - msUntil(i.since))}` }),
+        ));
+      }
+      issuesCol.append(list);
+    }
+
+    // ---- 最近事件 ----
+    // Narrow screens start with the list folded: the issues come first, the
+    // history is one tap away.
+    panel.classList.toggle("is-events-open", state.dutyEventsOpen === true);
+    const eventsCol = el("div", { class: "duty-col" });
+    const tools = el("span", { class: "duty-tools" });
+    if (events.length > DUTY_PREVIEW || window.innerWidth <= 640) {
+      tools.append(el("button", {
+        class: "btn duty-toggle", type: "button",
+        "data-duty-toggle": "",
+        "aria-expanded": state.dutyEventsOpen === true ? "true" : "false",
+        onclick: () => {
+          state.dutyEventsOpen = state.dutyEventsOpen !== true;
+          renderDuty(d);
+        },
+      }, state.dutyEventsOpen === true ? "收起" : `查看最近事件（${events.length}）`));
+    }
+    if (events.length) {
+      tools.append(el("button", {
+        class: "btn duty-clear", type: "button",
+        "data-duty-clear": "",
+        text: "清空记录",
+      }));
+    }
+    eventsCol.append(el("div", { class: "subhead" },
+      el("h3", { text: "最近事件" }),
+      el("span", { class: "subhead-note", text: events.length ? `最新 ${events.length} 条` : "" }),
+      tools,
+    ));
+    if (!events.length) {
+      eventsCol.append(el("div", { class: "duty-empty" }, "还没有已结束的事件"));
+    } else {
+      const all = state.dutyExpanded || window.innerWidth <= 640;
+      const shown = all ? events : events.slice(0, DUTY_PREVIEW);
+      const list = el("ol", { class: "duty-events" });
+      for (const e of shown) {
+        const open = e.end === null;
+        const ms = (open ? Date.now() : msUntil(e.end)) - msUntil(e.start);
+        const gap = e.kind === "gap";
+        list.append(el("li", { class: `duty-event is-${e.severity}${gap ? " is-gap" : ""}` },
+          el("time", { class: "duty-time", datetime: e.start, text: fmtStamp(e.start) }),
+          el("i", { class: `duty-dot${gap ? " is-hidden" : ""}`, "aria-hidden": "true" }),
+          el("div", { class: "duty-event-main" },
+            el("div", { class: "duty-event-title" }, e.title, !gap && e.subject ? el("span", { class: "duty-subject", text: e.subject }) : null),
+            gap ? el("div", { class: "duty-item-meta", text: `${fmtStamp(e.start)} – ${fmtStamp(e.end)}` }) : null,
+          ),
+          el("span", { class: "duty-dur", text: `${gap ? "" : open ? "已持续 " : "持续 "}${fmtSpan(ms)}` }),
+        ));
+      }
+      eventsCol.append(list);
+      if (!all && events.length > shown.length) {
+        eventsCol.append(el("button", {
+          class: "btn duty-more", type: "button",
+          onclick: () => {
+            state.dutyExpanded = true;
+            renderDuty(d);
+          },
+        }, `展开全部（${events.length} 条）`));
+      }
+    }
+    grid.append(issuesCol, eventsCol);
+    body.append(grid);
+  }
+
+  async function loadDuty() {
+    if (state.hiddenPanels.has("duty")) return;
+    try {
+      const d = await api("/api/events?limit=120");
+      state.duty = d;
+      renderDuty(d);
+    } catch (e) {
+      renderDuty(null, e.message);
+    }
+  }
+
   // ---- data loading -------------------------------------------------------
   async function loadUsage(period, force = false) {
     state.usagePeriod = period;
@@ -1903,6 +2097,9 @@
     try {
       const snap = await api(`/api/snapshot${force ? "?refresh=1" : ""}`);
       applySnapshot(snap);
+      // The duty log is local and quick: show it before usage and quotas,
+      // which can wait on slow upstream endpoints.
+      await loadDuty();
       if (snap?.configured !== false) {
         // After the snapshot, hydrate usage + quotas without blocking the KPIs.
         await loadUsage(state.usagePeriod, force);
@@ -1920,6 +2117,7 @@
     } catch (e) {
       setConnBadge("bad", "服务异常");
       showBanner("bad", "本地监控服务没有响应", e.message || "请确认 Magpie 插件仍在运行。", "重试", () => refreshAll(true));
+      renderDuty(null, e.message || "本地监控服务没有响应");
       clear($("providersBody"));
       $("providersBody").append(errBox({ message: e.message }, "读取失败"));
       clear($("usageBody"));
@@ -2268,6 +2466,31 @@
       });
     }
     $("btnQuotas").addEventListener("click", () => loadQuotas(true));
+    // Clearing the event history is a two-step click so a stray tap on the
+    // only button in the duty panel cannot wipe the log. The button is rebuilt
+    // on every render, so the handler lives on the panel body.
+    $("dutyBody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-duty-clear]");
+      if (!btn) return;
+      if (Date.now() < dutyClearArmed) {
+        dutyClearArmed = 0;
+        btn.disabled = true;
+        try {
+          const d = await api("/api/events/clear", { method: "POST" });
+          state.duty = d;
+          state.dutyExpanded = false;
+          renderDuty(d);
+        } catch (err) {
+          renderDuty(state.duty, err.message);
+        }
+        return;
+      }
+      dutyClearArmed = Date.now() + 4_000;
+      btn.textContent = "确认清空";
+      setTimeout(() => {
+        if (Date.now() >= dutyClearArmed && btn.isConnected && btn.textContent === "确认清空") btn.textContent = "清空记录";
+      }, 4_100);
+    });
     const btnAll = $("btnQuotasAll");
     if (btnAll) {
       btnAll.addEventListener("click", () => {

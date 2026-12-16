@@ -54,6 +54,13 @@ export function startMockUpstream({ password = "secret", requireLogin = true } =
       lastError: "refresh token expired",
     },
   ];
+  // Exposed so a test can flip an account's state and watch the duty log.
+  state.connections = connections;
+  const channelBlocks = {
+    codebuddy: { until: new Date(now + 25 * 60_000).toISOString(), lastAt: new Date(now - 5 * 60_000).toISOString(), strikes: 2, escalated: false },
+    stale: { until: new Date(now - 10_000).toISOString(), lastAt: new Date(now - 20 * 60_000).toISOString(), strikes: 1 },
+  };
+  state.channelBlocks = channelBlocks;
 
   const authed = (req) => !requireLogin || req.headers.cookie?.includes("auth_token=");
 
@@ -102,10 +109,7 @@ export function startMockUpstream({ password = "secret", requireLogin = true } =
       json(res, 200, {
         requireLogin: true,
         hasPassword: true,
-        channelBlocks: {
-          codebuddy: { until: new Date(now + 25 * 60_000).toISOString(), lastAt: new Date(now - 5 * 60_000).toISOString(), strikes: 2, escalated: false },
-          stale: { until: new Date(now - 10_000).toISOString(), lastAt: new Date(now - 20 * 60_000).toISOString(), strikes: 1 },
-        },
+        channelBlocks: state.channelBlocks,
       });
       return;
     }
@@ -142,6 +146,14 @@ export function startMockUpstream({ password = "secret", requireLogin = true } =
         byModel: {
           "claude-sonnet-5 (claude)": { requests: 80, promptTokens: 520_000, completionTokens: 90_000, cachedTokens: 300_000, cost: 2.5, rawModel: "claude-sonnet-5", modelDisplay: "Claude Sonnet 5", provider: "claude", lastUsed: new Date(now).toISOString() },
           "glm-5.3 (codebuddy)": { requests: 48, promptTokens: 292_345, completionTokens: 55_210, cachedTokens: 120_000, cost: 0.714, rawModel: "glm-5.3", modelDisplay: "GLM-5.3", provider: "codebuddy", lastUsed: new Date(now).toISOString() },
+        },
+        // Shaped like the real stats.byApiKey: name + masked value, grouped by
+        // key × model × provider. The digest and a raw key are included on
+        // purpose — the plugin must drop both.
+        byApiKey: {
+          "hash-a|claude-sonnet-5|claude": { requests: 60, promptTokens: 400_000, completionTokens: 70_000, cachedTokens: 250_000, cost: 2.0, rawModel: "claude-sonnet-5", modelDisplay: "Claude Sonnet 5", provider: "Claude", apiKeyMasked: "sk-496f00***9x2q", keyName: "Agent A", apiKeyKey: "hash-a", apiKeyHash: "hash-a", key: "sk-raw-secret-value-0001", lastUsed: new Date(now - 60_000).toISOString() },
+          "hash-a|glm-5.3|codebuddy": { requests: 20, promptTokens: 120_000, completionTokens: 20_000, cachedTokens: 40_000, cost: 0.3, rawModel: "glm-5.3", modelDisplay: "GLM-5.3", provider: "CodeBuddy", apiKeyMasked: "sk-496f00***9x2q", keyName: "Agent A", apiKeyKey: "hash-a", apiKeyHash: "hash-a", key: "sk-raw-secret-value-0001", lastUsed: new Date(now - 90_000).toISOString() },
+          "hash-b|glm-5.3|codebuddy": { requests: 28, promptTokens: 172_345, completionTokens: 35_210, cachedTokens: 80_000, cost: 0.414, rawModel: "glm-5.3", modelDisplay: "GLM-5.3", provider: "CodeBuddy", apiKeyMasked: "sk-beef00***aaaa", keyName: "CLI", apiKeyKey: "hash-b", apiKeyHash: "hash-b", key: "sk-raw-secret-value-0002", lastUsed: new Date(now - 30_000).toISOString() },
         },
         recentRequests: [
           { timestamp: new Date(now - 30_000).toISOString(), provider: "claude", model: "Claude Sonnet 5", rawModel: "claude-sonnet-5", promptTokens: 12_000, completionTokens: 1_800, cachedTokens: 8_000, status: "ok" },

@@ -1,7 +1,7 @@
 {
   "name": "magpie-10router-monitor",
-  "version": "0.4.0",
-  "description": "Read-only monitor page for a 10Router / 9Router gateway inside Magpie: channel breakers, account health, usage and quota.",
+  "version": "0.5.0",
+  "description": "Read-only monitor page for a 10Router / 9Router gateway inside Magpie: a duty log of what needs attention, channel breakers, account health, usage per key and quotas.",
   "type": "module",
   "main": "./index.mjs",
   "files": [
@@ -31,8 +31,8 @@
   "magpie": {
     "name": "10Router 值守台",
     "summary": {
-      "zh": "在 Magpie 里只读监控一台 10Router 实例：渠道熔断、账号健康与模型锁、今日与近 7 天用量、各渠道配额。页面经本机 127.0.0.1 服务读取，只调用 GET 接口与面板登录换取会话，不写入 10Router 配置。",
-      "en": "Read-only monitor for a 10Router instance inside Magpie: channel breakers, account health and model locks, today/7-day usage and per-channel quotas. The page talks to a 127.0.0.1 service that only GETs dashboard endpoints (plus dashboard login for a session cookie)."
+      "zh": "在 Magpie 里只读监控一台 10Router 实例：后台持续采样，把需要处理的事项和最近发生的异常列在页面最上方；另有渠道熔断、账号健康与模型锁、今日与近 7 天用量（含按 Key 归属）、各渠道配额。页面经本机 127.0.0.1 服务读取，只调用 GET 接口与面板登录换取会话，不写入 10Router 配置。",
+      "en": "Read-only monitor for a 10Router instance inside Magpie: a background sampler keeps a duty log of what needs attention and what recently went wrong, beside channel breakers, account health and model locks, today/7-day usage (per key) and per-channel quotas. The page talks to a 127.0.0.1 service that only GETs dashboard endpoints (plus dashboard login for a session cookie)."
     },
     "page": {
       "title": "10Router 值守台",

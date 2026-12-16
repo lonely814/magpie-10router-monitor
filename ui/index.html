@@ -17,6 +17,7 @@
     </div>
     <div class="topbar-mid">
       <nav class="secnav" aria-label="页面分区">
+        <a href="#duty">值守</a>
         <a href="#overview">概览</a>
         <a href="#topology">拓扑</a>
         <a href="#families">家族</a>
@@ -64,6 +65,18 @@
         <button id="bannerAction" class="btn" type="button" hidden></button>
       </div>
     </div>
+
+    <section class="panel duty" id="duty" aria-labelledby="dutyTitle" data-od-id="duty">
+      <div class="panel-head">
+        <h2 id="dutyTitle">值守</h2>
+        <span id="dutyBadge" class="badge" role="status" aria-live="polite"><i class="dot"></i><span id="dutyBadgeText">等待采样</span></span>
+        <span class="spacer"></span>
+        <span id="dutyNote" class="panel-note"></span>
+      </div>
+      <div id="dutyBody" class="duty-body loading" aria-hidden="true">
+        <div class="sk w80"></div><div class="sk w60"></div>
+      </div>
+    </section>
 
     <section class="kpis" id="overview" aria-label="关键指标" data-od-id="kpis">
       <div class="kpi">
@@ -174,6 +187,7 @@
         <span>数据库 <code id="metaDriver">—</code></span>
         <span>最近刷新 <code id="metaFetched">—</code></span>
         <span>轮询 <code id="metaPoll">每 15 秒</code></span>
+        <span>后台采样 <code>每 30 秒</code></span>
       </div>
     </section>
 
