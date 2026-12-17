@@ -173,6 +173,18 @@
     try { sessionStorage.setItem("10r.quotaExpanded", JSON.stringify([...state.quotaExpanded])); } catch { /* ignore */ }
   }
 
+  // Quota card order ("最先重置", 10Router's hourglass): the default order or
+  // earliest quota reset / expiry first. Saved on the local service like the
+  // layout, and mirrored in localStorage so a reload opens on the same order.
+  const QUOTA_SORTS = ["default", "resets"];
+  const QUOTA_SORT_KEY = "10r.quotaSort";
+  state.quotaSort = "default";
+  try {
+    const savedSort = localStorage.getItem(QUOTA_SORT_KEY);
+    if (QUOTA_SORTS.includes(savedSort)) state.quotaSort = savedSort;
+  } catch { /* storage unavailable */ }
+  let quotaSortTouched = false;
+
   // ---- formatting ---------------------------------------------------------
   const nfInt = new Intl.NumberFormat("zh-CN");
   const fmtInt = (n) => nfInt.format(Math.round(Number(n) || 0));
@@ -1596,6 +1608,50 @@
     return frag;
   }
 
+  // "Resets first" ranks a card by the deadline its meta line counts down to
+  // (pool.countdowns, earliest first): the first one still ahead of now, and a
+  // card with no such date sinks to the end. Enabled accounts stay ahead of
+  // disabled ones in both orders, as they are by default.
+  function quotaResetTime(c, now) {
+    return (c.pool?.countdowns || []).find((t) => t > now) ?? Number.POSITIVE_INFINITY;
+  }
+  function orderedQuotaConnections(connections) {
+    if (state.quotaSort !== "resets") return connections;
+    const now = Date.now();
+    return connections
+      .map((c) => ({
+        c,
+        off: c.active ? 0 : 1,
+        time: quotaResetTime(c, now),
+        provider: c.providerName || c.provider || "",
+        name: c.name || "",
+      }))
+      .sort((a, b) =>
+        a.off - b.off
+        // Compare the values, not the difference: Infinity - Infinity is NaN,
+        // and a NaN comparator result would skip the tie-break below.
+        || (a.time !== b.time ? a.time - b.time : 0)
+        || a.provider.localeCompare(b.provider, "zh-CN")
+        || a.name.localeCompare(b.name, "zh-CN"))
+      .map((d) => d.c);
+  }
+  function syncQuotaSortBtn() {
+    const btn = $("btnQuotaSort");
+    if (!btn) return;
+    const on = state.quotaSort === "resets";
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.title = on ? "已按最早的配额重置或到期时间排序，点击恢复默认顺序" : "按最早的配额重置或到期时间排序";
+  }
+  function setQuotaSort(mode, { save = false } = {}) {
+    const next = QUOTA_SORTS.includes(mode) ? mode : "default";
+    const changed = next !== state.quotaSort;
+    state.quotaSort = next;
+    try { localStorage.setItem(QUOTA_SORT_KEY, next); } catch { /* ignore */ }
+    syncQuotaSortBtn();
+    if (changed && state.quotasLoaded) renderQuotas();
+    if (save) api("/api/config", { method: "POST", body: { quotaSort: next } }).catch(() => {});
+  }
+
   function renderQuotas() {
     const body = $("quotasBody");
     clear(body);
@@ -1604,28 +1660,36 @@
     const note = $("quotasNote");
     const q = state.quotas;
     const allBtn = $("btnQuotasAll");
+    const sortBtn = $("btnQuotaSort");
     if (!state.quotasLoaded) {
       note.textContent = "";
       if (allBtn) allBtn.hidden = true;
+      if (sortBtn) sortBtn.hidden = true;
       body.append(loadingBlock(3));
       return;
     }
     if (!q || q.ok === false) {
       note.textContent = "";
       if (allBtn) allBtn.hidden = true;
+      if (sortBtn) sortBtn.hidden = true;
       body.append(errBox(q?.error || { message: "配额接口不可用" }, "无法读取渠道配额"));
       return;
     }
     if (!q.connections.length) {
       note.textContent = "";
       if (allBtn) allBtn.hidden = true;
+      if (sortBtn) sortBtn.hidden = true;
       body.append(emptyBlock("没有可查询配额的账号", "10Router 只为支持配额查询的渠道返回配额数据（如 Claude、Antigravity、GitHub 等）。"));
       return;
     }
     note.textContent = `${q.connections.length} 个账号 · 刷新于 ${fmtTime(q.fetchedAt)}`;
+    if (sortBtn) {
+      sortBtn.hidden = false;
+      syncQuotaSortBtn();
+    }
     const grid = el("div", { class: "quota-grid" });
     let anyDetails = false;
-    for (const c of q.connections) {
+    for (const c of orderedQuotaConnections(q.connections)) {
       const pool = c.pool;
       const detailCount = pool?.detailCount || 0;
       const showDetails = !!pool?.needsDetails && detailCount > 0;
@@ -2289,6 +2353,7 @@
         // The service copy is authoritative (every change here is saved to it).
         setLayout(cfg.layout);
       }
+      if (QUOTA_SORTS.includes(cfg.quotaSort) && !quotaSortTouched) setQuotaSort(cfg.quotaSort);
     } catch { /* local defaults stand */ }
   }
 
@@ -2466,6 +2531,11 @@
       });
     }
     $("btnQuotas").addEventListener("click", () => loadQuotas(true));
+    $("btnQuotaSort").addEventListener("click", () => {
+      quotaSortTouched = true;
+      setQuotaSort(state.quotaSort === "resets" ? "default" : "resets", { save: true });
+    });
+    syncQuotaSortBtn();
     // Clearing the event history is a two-step click so a stray tap on the
     // only button in the duty panel cannot wipe the log. The button is rebuilt
     // on every render, so the handler lives on the panel body.

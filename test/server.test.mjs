@@ -103,6 +103,14 @@ test("snapshot + usage + quotas with a password", async () => {
     assert.equal(work.quotas[1].remainingPct, 18);
     const broken = q.connections.find((c) => c.name === "gh-user");
     assert.equal(broken.error, "refresh token expired");
+    // Every live deadline the card could count down to, earliest first — what
+    // the page's "resets first" order ranks on.
+    const personal = q.connections.find((c) => c.name === "personal@example.com");
+    assert.equal(personal.pool.countdowns.length, 1);
+    assert.equal(work.pool.countdowns.length, 2);
+    assert.ok(work.pool.countdowns[0] < work.pool.countdowns[1], "countdowns ascending");
+    assert.ok(work.pool.countdowns[0] > Date.now(), "only future deadlines");
+    assert.equal(broken.pool, null, "no quotas → no countdowns");
   } finally {
     await srv.close();
     await up.close();
@@ -279,6 +287,48 @@ test("layout density: default comfortable, compact validated and persisted", asy
     await srv.close();
     const srv2 = await boot(up, dir);
     const cfg1 = (await srv2.get("/api/config")).body;
+    assert.equal(cfg1.layout, "compact");
+    await srv2.close();
+  } finally {
+    await up.close();
+  }
+});
+
+test("quota order: default, resets first validated and persisted; other settings untouched", async () => {
+  const up = await startMockUpstream({ password: "secret" });
+  const dir = mkdtempSync(path.join(tmpdir(), "t10r-"));
+  const srv = await boot(up, dir);
+  try {
+    const cfg0 = (await srv.get("/api/config")).body;
+    assert.equal(cfg0.quotaSort, "default");
+    assert.deepEqual(cfg0.quotaSorts, ["default", "resets"]);
+
+    const post = (body) => fetch(srv.base + "/api/config", {
+      method: "POST",
+      headers: { "x-10r-monitor-key": srv.key, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    const saved = await post({ quotaSort: "resets" }).then((r) => r.json());
+    assert.equal(saved.quotaSort, "resets");
+    assert.equal(saved.layout, "comfortable");
+    assert.equal(saved.hasPassword, true);
+    assert.equal(saved.endpoint, up.endpoint);
+
+    // Only the two known values are accepted.
+    const bad = await post({ quotaSort: "cheapest" });
+    assert.equal(bad.status, 400);
+
+    // A layout save keeps the quota order and vice versa.
+    const afterLayout = await post({ layout: "compact" }).then((r) => r.json());
+    assert.equal(afterLayout.quotaSort, "resets");
+    assert.equal(afterLayout.layout, "compact");
+
+    // Saved order survives a restart of the local service.
+    await srv.close();
+    const srv2 = await boot(up, dir);
+    const cfg1 = (await srv2.get("/api/config")).body;
+    assert.equal(cfg1.quotaSort, "resets");
     assert.equal(cfg1.layout, "compact");
     await srv2.close();
   } finally {

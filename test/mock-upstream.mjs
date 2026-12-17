@@ -238,7 +238,7 @@ export function startMockUpstream({ password = "secret", requireLogin = true } =
             id: "conn-1", provider: "claude", providerName: "Claude", name: "work@example.com", isActive: true,
             plan: "Max", cached: false, checkedAt: new Date().toISOString(), error: null, limitReached: false,
             quotas: [
-              { name: "session (5h)", used: 100, total: 100, remainingPercentage: 62, resetAt: new Date(now + 2 * hour).toISOString(), recurring: true, percentScale: true },
+              { name: "session (5h)", used: 100, total: 100, remainingPercentage: 62, resetAt: new Date(now + 10 * 60_000).toISOString(), recurring: true, percentScale: true },
               { name: "weekly (7d)", used: 100, total: 100, remainingPercentage: 18, resetAt: new Date(now + 3 * 86400_000).toISOString(), recurring: true, percentScale: true },
             ],
           },

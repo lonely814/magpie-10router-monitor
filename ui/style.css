@@ -203,12 +203,18 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 }
 .btn:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-pane); }
 .btn:disabled { opacity: 0.55; cursor: default; }
+.btn[hidden] { display: none; }
 .btn.icon { width: 32px; padding: 0; }
 .btn.primary {
   background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); color: var(--btn-primary-fg);
 }
 .btn.primary:hover:not(:disabled) { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); }
 .btn svg { width: 15px; height: 15px; flex: none; }
+/* An icon toggle that is switched on (same reading as a chosen segment). */
+.btn.toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--brand) 30%, transparent);
+  background: var(--brand-soft); color: var(--brand-ink);
+}
 
 /* ---------- layout ---------- */
 main {
