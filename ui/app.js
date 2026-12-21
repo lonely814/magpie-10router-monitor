@@ -1,4 +1,4 @@
-// 10Router 值守台 — page script. Talks only to this plugin's local service on
+// 10Router 值守台: page script. Talks only to this plugin's local service on
 // 127.0.0.1 (same origin), which in turn only reads 10Router.
 (() => {
   "use strict";
@@ -6,7 +6,7 @@
   const KEY = document.querySelector('meta[name="10r-monitor-key"]')?.getAttribute("content") || "";
   const params = new URLSearchParams(location.search);
 
-  // ---- theme tokens handed over by page/boot.js --------------------------
+  // theme tokens handed over by page/boot.js
   const initTheme = params.get("theme");
   if (initTheme === "dark" || initTheme === "light") {
     document.documentElement.dataset.theme = initTheme;
@@ -44,7 +44,7 @@
   };
   state.quotaExpanded = new Set(); // conn id → 逐包明细 open
 
-  // ---- layout density (舒适 / 紧凑高密度) -----------------------------------
+  // layout density (舒适 / 紧凑高密度)
   const LAYOUTS = ["comfortable", "compact"];
   const LAYOUT_KEY = "10r.layout";
   const forcedLayout = LAYOUTS.includes(params.get("layout")) ? params.get("layout") : "";
@@ -84,6 +84,8 @@
     const k = $("btnLayoutCompact");
     if (c) c.setAttribute("aria-checked", compact ? "false" : "true");
     if (k) k.setAttribute("aria-checked", compact ? "true" : "false");
+    if (c) c.tabIndex = compact ? -1 : 0;
+    if (k) k.tabIndex = compact ? 0 : -1;
     // The bar chart height is layout-dependent; re-render it only on a real change.
     if (changed && state.usage) renderUsage();
   }
@@ -113,7 +115,7 @@
     return changed;
   }
 
-  // ---- panel visibility (面板显示) -----------------------------------------
+  // panel visibility (面板显示)
   // Every top-level section is a panel the reader can switch off. Order here
   // is the dialog's order and the page's order.
   const PANELS = [
@@ -185,7 +187,7 @@
   } catch { /* storage unavailable */ }
   let quotaSortTouched = false;
 
-  // ---- formatting ---------------------------------------------------------
+  // formatting
   const nfInt = new Intl.NumberFormat("zh-CN");
   const fmtInt = (n) => nfInt.format(Math.round(Number(n) || 0));
   const isZh = () => String(document.documentElement.lang || "").toLowerCase().startsWith("zh");
@@ -228,21 +230,21 @@
     return `${Math.floor(h / 24)} 天 ${h % 24} 小时`;
   }
   function fmtTime(iso) {
-    if (!iso) return "—";
+    if (!iso) return "无";
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
+    if (Number.isNaN(d.getTime())) return "无";
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
   function fmtDateTime(iso) {
-    if (!iso) return "—";
+    if (!iso) return "无";
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
+    if (Number.isNaN(d.getTime())) return "无";
     const p = (n) => String(n).padStart(2, "0");
     return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
 
-  // ---- safe DOM builders --------------------------------------------------
+  // safe DOM builders
   function el(tag, attrs, ...kids) {
     const node = document.createElement(tag);
     if (attrs) {
@@ -280,26 +282,54 @@
     return s;
   };
   const CHEV = () => svgIcon(["M7 4.5 12.5 10 7 15.5"], 14);
+  // Letter fallback when 10Router has no icon for a provider: ink on the tint,
+  // because provider brand colours are not contrast-safe on a dark surface.
+  function iconText(ico, text) {
+    ico.textContent = text;
+    ico.classList.add("is-text");
+    ico.style.color = "";
+  }
 
   function clear(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
   }
-  // Loading skeletons are aria-hidden (decorative); real content must not be.
-  function setLoading(node, on) {
-    if (on) node.setAttribute("aria-hidden", "true");
-    else node.removeAttribute("aria-hidden");
+  // A poll or a refresh rebuilds panels from scratch. Controls that survive the
+  // rebuild carry a data-fkey; focus goes back to the same key afterwards.
+  function focusKey() {
+    const active = document.activeElement;
+    return active && active !== document.body ? active.getAttribute("data-fkey") : null;
   }
-  function loadingBlock(rows = 3) {
-    const wrap = el("div", { class: "loading", "aria-hidden": "true" });
+  function restoreFocusKey(key) {
+    if (!key) return;
+    const next = document.querySelector(`[data-fkey="${CSS.escape(key)}"]`);
+    if (next && document.activeElement !== next) next.focus({ preventScroll: true });
+  }
+  function keepFocus(fn) {
+    return (...args) => {
+      const key = focusKey();
+      try {
+        return fn(...args);
+      } finally {
+        restoreFocusKey(key);
+      }
+    };
+  }
+  // Loading says what is loading in words; the bars stay decorative.
+  function setLoading(node, on) {
+    if (on) node.setAttribute("aria-busy", "true");
+    else node.removeAttribute("aria-busy");
+  }
+  function loadingBlock(rows = 3, label = "正在读取…") {
+    const wrap = el("div", { class: "loading" }, el("p", { class: "loading-text", text: label }));
     const widths = ["w80", "w60", "w40"];
-    for (let i = 0; i < rows; i++) wrap.append(el("div", { class: `sk ${widths[i % widths.length]}` }));
+    for (let i = 0; i < rows; i++) wrap.append(el("div", { class: `sk ${widths[i % widths.length]}`, "aria-hidden": "true" }));
     return wrap;
   }
   function emptyBlock(title, text) {
     return el("div", { class: "empty" }, el("strong", { text: title }), text || "");
   }
 
-  // ---- HTTP to the local service -----------------------------------------
+  // HTTP to the local service
   function reloadForFreshKey() {
     const u = new URL(location.href);
     if (u.searchParams.has("reauth") && state.keyRejected) return false;
@@ -330,7 +360,7 @@
     return data;
   }
 
-  // ---- banner -------------------------------------------------------------
+  // banner
   function hideBanner() {
     $("banner").hidden = true;
   }
@@ -351,7 +381,7 @@
     }
   }
 
-  // ---- top-level render ---------------------------------------------------
+  // top-level render
   function providerLabel(id) {
     const raw = String(id || "");
     if (!raw) return "";
@@ -381,10 +411,10 @@
       n.className = `kpi-sub${cls ? ` is-${cls}` : ""}`;
     };
     if (!s) {
-      set("kpiReq", "—"); sub("kpiReqSub", "尚未配置实例地址");
-      set("kpiTok", "—"); sub("kpiTokSub", "尚未配置实例地址");
-      set("kpiBreaker", "—"); sub("kpiBreakerSub", "尚未配置实例地址");
-      set("kpiProblem", "—"); sub("kpiProblemSub", "尚未配置实例地址");
+      set("kpiReq", "无"); sub("kpiReqSub", "尚未配置实例地址");
+      set("kpiTok", "无"); sub("kpiTokSub", "尚未配置实例地址");
+      set("kpiBreaker", "无"); sub("kpiBreakerSub", "尚未配置实例地址");
+      set("kpiProblem", "无"); sub("kpiProblemSub", "尚未配置实例地址");
       return;
     }
     const today = s.today;
@@ -399,14 +429,14 @@
       set("kpiTok", fmtTokens(today.tokens));
       sub("kpiTokSub", `输入 ${fmtTokens(today.promptTokens)} · 输出 ${fmtTokens(today.completionTokens)} · 估算 ${fmtCost(today.cost, { approx: true })}`);
     } else {
-      set("kpiReq", "—"); sub("kpiReqSub", errs.today?.message || "用量数据不可用", "bad");
-      set("kpiTok", "—"); sub("kpiTokSub", "用量数据不可用", "bad");
+      set("kpiReq", "无"); sub("kpiReqSub", errs.today?.message || "用量数据不可用", "bad");
+      set("kpiTok", "无"); sub("kpiTokSub", "用量数据不可用", "bad");
     }
     if (Array.isArray(s.breakers)) {
       set("kpiBreaker", String(s.breakers.length));
       sub("kpiBreakerSub", s.breakers.length ? `最早恢复 ${fmtDuration(s.breakers[0].remainingMs)}` : "所有渠道正常", s.breakers.length ? "bad" : "ok");
     } else {
-      set("kpiBreaker", "—"); sub("kpiBreakerSub", errs.settings?.message || "设置不可读", "bad");
+      set("kpiBreaker", "无"); sub("kpiBreakerSub", errs.settings?.message || "设置不可读", "bad");
     }
     if (s.providers) {
       set("kpiProblem", fmtInt(s.providers.totals.problems));
@@ -415,7 +445,7 @@
         `${s.providers.totals.providers} 个渠道 · ${s.providers.totals.accounts} 个账号${locked ? ` · ${locked} 个有锁定` : ""}`,
         s.providers.totals.problems ? "bad" : "ok");
     } else {
-      set("kpiProblem", "—"); sub("kpiProblemSub", errs.providers?.message || "账号数据不可用", "bad");
+      set("kpiProblem", "无"); sub("kpiProblemSub", errs.providers?.message || "账号数据不可用", "bad");
     }
   }
 
@@ -476,7 +506,8 @@
     return el("span", { class: `chip ${kind}` }, el("i", { class: "dot" }), a.stateLabel);
   }
 
-  function renderProviders(snap) {
+  const providerOpen = new Map(); // provider -> last fold state the reader chose
+  const renderProviders = keepFocus(function renderProviders(snap) {
     const body = $("providersBody");
     clear(body);
     body.className = "";
@@ -507,12 +538,12 @@
         const card = el("section", { class: `pcard${g.counts.active === g.total ? "" : " has-issue"}` });
         const ico = el("span", { class: "p-ico", "aria-hidden": "true", style: `--node-color:${g.color || "#6b7280"};` });
         if (g.icon) {
-          const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+          const img = el("img", { alt: "", width: "18", height: "18", loading: "lazy", decoding: "async" });
           img.src = `/api/icon/${encodeURIComponent(g.icon)}?k=${encodeURIComponent(KEY)}`;
-          img.addEventListener("error", () => { img.remove(); ico.textContent = g.textIcon || "?"; });
+          img.addEventListener("error", () => { img.remove(); iconText(ico, g.textIcon || "?"); });
           ico.append(img);
         } else {
-          ico.textContent = g.textIcon || "?";
+          iconText(ico, g.textIcon || "?");
         }
         const chips = [];
         if (g.counts.active) chips.push(el("span", { class: "chip ok" }, `正常 ${g.counts.active}`));
@@ -581,28 +612,31 @@
       const hasProblem = g.counts.partial || g.counts.unavailable || g.counts.needsReauth || g.counts.other;
       const ico = el("span", { class: "p-ico", "aria-hidden": "true", style: `--node-color:${g.color || "#6b7280"};` });
       if (g.icon) {
-        const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+        const img = el("img", { alt: "", width: "18", height: "18", loading: "lazy", decoding: "async" });
         img.src = `/api/icon/${encodeURIComponent(g.icon)}?k=${encodeURIComponent(KEY)}`;
-        img.addEventListener("error", () => { img.remove(); ico.textContent = g.textIcon || "?"; });
+        img.addEventListener("error", () => { img.remove(); iconText(ico, g.textIcon || "?"); });
         ico.append(img);
       } else {
-        ico.textContent = g.textIcon || "?";
+        iconText(ico, g.textIcon || "?");
       }
-      const summary = el("summary", null,
+      const summary = el("summary", { "data-fkey": `prov-${g.provider}` },
         CHEV(),
         ico,
         el("span", { class: "pname", text: g.displayName || g.provider }),
         el("span", { class: "pcounts" }, ...chips),
       );
       const detailsEl = el("details", { class: "provider" }, summary);
-      if (hasProblem) detailsEl.open = true;
+      // The reader's own fold state survives a poll; a group with problems
+      // starts open.
+      detailsEl.open = providerOpen.has(g.provider) ? providerOpen.get(g.provider) : hasProblem;
+      detailsEl.addEventListener("toggle", () => providerOpen.set(g.provider, detailsEl.open));
       detailsEl.append(accounts);
       list.append(detailsEl);
     }
     body.append(list);
-  }
+  });
 
-  // ---- topology -----------------------------------------------------------
+  // topology
   const TOPO = {
     nodes: [],
     live: { active: [], lastProvider: "", errorProvider: "" },
@@ -697,15 +731,15 @@
   function topoIcon(node) {
     const ico = el("span", { class: "t-ico", "aria-hidden": "true" });
     if (node.icon) {
-      const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+      const img = el("img", { alt: "", width: "20", height: "20", loading: "lazy", decoding: "async" });
       img.src = `/api/icon/${encodeURIComponent(node.icon)}?k=${encodeURIComponent(KEY)}`;
       img.addEventListener("error", () => {
         img.remove();
-        ico.textContent = node.textIcon || "?";
+        iconText(ico, node.textIcon || "?");
       });
       ico.append(img);
     } else {
-      ico.textContent = node.textIcon || "?";
+      iconText(ico, node.textIcon || "?");
     }
     return ico;
   }
@@ -733,6 +767,8 @@
     TOPO.height = layout.h;
     TOPO.layout = layout;
     body.style.height = `${layout.h}px`;
+    // Narrow panels draw no edges, so the legend switches to node markers.
+    document.querySelector(".topo-legend")?.classList.toggle("is-narrow", layout.narrow === true);
     syncTopoRecentHeight();
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
@@ -744,7 +780,7 @@
     body.append(svg);
     TOPO.svg = svg;
 
-    // Nodes (buttons) — appended before edges' paths so we can compute paths.
+    // Nodes (buttons): appended before edges' paths so we can compute paths.
     const nodeEls = new Map();
     for (const it of layout.items) {
       const n = it.node;
@@ -753,12 +789,15 @@
         type: "button",
         "aria-pressed": "false",
         "data-provider": n.provider,
+        "data-fkey": `topo-${n.provider}`,
+        "data-name": n.label || n.name,
         title: `${n.name} · 点击查看该渠道明细`,
         style: `left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px;--node-color:${n.color || "#6b7280"};${layout.narrow ? `width:${(layout.cardW - 2).toFixed(1)}px;` : ""}`,
       },
         topoIcon(n),
         el("span", { class: "t-name", text: n.label || n.name }),
         el("span", { class: "t-count", hidden: true }),
+        el("span", { class: "t-warn", "aria-hidden": "true", text: "!" }),
         el("span", { class: "t-dot", "aria-hidden": "true" }),
       );
       btn.addEventListener("click", () => selectTopoNode(n.provider));
@@ -830,6 +869,7 @@
       const free = TOPO.nodes.find((n) => n.provider === provider)?.free === true;
       ref.node.classList.toggle("is-active", isActive);
       ref.node.classList.toggle("is-error", isError);
+      ref.node.classList.toggle("is-last", isLast);
       ref.node.classList.toggle("is-off", !isActive && !isLast && !isError);
       const c = counts.get(provider) || 0;
       if (c > 0) {
@@ -838,6 +878,11 @@
       } else {
         ref.count.hidden = true;
       }
+      // State in words for assistive tech; the visible markers are the count
+      // badge, "!" and the ring.
+      const c0 = counts.get(provider) || 0;
+      const stateText = isActive ? `${c0} 个请求在途` : isError ? "异常" : isLast ? "最近调用" : "空闲";
+      ref.node.setAttribute("aria-label", `${ref.node.dataset.name || ""}，${stateText}，点击查看该渠道明细`);
       const d = edgePathFor(ref.x, ref.y);
       ref.base.setAttribute("d", d);
       ref.flow.setAttribute("d", d);
@@ -933,8 +978,8 @@
     );
     grid.append(
       cell("进行中", activeCount ? fmtInt(activeCount) : "0", activeRows.length ? activeRows.map((r) => `${r.model} ×${r.count}`).join("、").slice(0, 60) : "没有请求在途"),
-      cell("今日请求", stats ? fmtInt(stats.requests) : "—", stats ? `占今日 ${((stats.requests / Math.max(1, state.snapshot?.sections?.today?.requests || 1)) * 100).toFixed(1)}%` : "今日无调用"),
-      cell("今日 Tokens", stats ? fmtTokens(stats.tokens) : "—", stats ? `成本 ${fmtCost(stats.cost)}` : ""),
+      cell("今日请求", stats ? fmtInt(stats.requests) : "无", stats ? `占今日 ${((stats.requests / Math.max(1, state.snapshot?.sections?.today?.requests || 1)) * 100).toFixed(1)}%` : "今日无调用"),
+      cell("今日 Tokens", stats ? fmtTokens(stats.tokens) : "无", stats ? `成本 ${fmtCost(stats.cost)}` : ""),
     );
     box.append(grid);
     if (group) {
@@ -954,9 +999,9 @@
   }
 
   function fmtAgo(iso) {
-    if (!iso) return "—";
+    if (!iso) return "无";
     const t = new Date(iso).getTime();
-    if (!Number.isFinite(t)) return "—";
+    if (!Number.isFinite(t)) return "无";
     const s = Math.max(0, Math.round((Date.now() - t) / 1000));
     if (s < 60) return `${s} 秒前`;
     if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
@@ -1069,7 +1114,7 @@
     for (const r of recent.slice(0, 14)) {
       const ok = r.status === "ok";
       list.append(el("div", { class: "topo-recent-row", title: `${r.display || r.model}${r.provider ? ` · ${providerLabel(r.provider)}` : ""} · ${fmtTime(r.timestamp)}` },
-        el("span", { class: "tr-model", text: r.display || r.model || "—" }),
+        el("span", { class: "tr-model", text: r.display || r.model || "无" }),
         el("span", { class: "tr-io" },
           el("span", { class: "in", text: `↑${fmtInt(r.promptTokens)}` }),
           el("span", { class: "out", text: `↓${fmtInt(r.completionTokens)}` }),
@@ -1082,7 +1127,7 @@
     syncTopoRecentHeight();
   }
 
-  function renderTopology(snap) {
+  const renderTopology = keepFocus(function renderTopology(snap) {
     const body = $("topoBody");
     if (!body) return;
     syncTopoHeightToRail();
@@ -1123,14 +1168,14 @@
     } else {
       applyTopoLive();
     }
-  }
+  });
 
   function applyTopoStreamLive(live) {
     TOPO.live = live || { active: [], lastProvider: "", errorProvider: "" };
     if (TOPO.refs.size && document.body.contains(TOPO.svg)) applyTopoLive();
   }
 
-  // ---- usage charts & tables ---------------------------------------------
+  // usage charts & tables
   const FAMILY_COLORS = ["var(--brand)", "#4a7c59", "#7a6a9c", "#8a6d3b", "#5b7f95", "#9a5a5a", "#6c757d"];
 
   function renderBarChart(buckets) {
@@ -1147,14 +1192,28 @@
     const wrap = el("div", { class: "chart-wrap" });
     const cols = el("div", {
       class: "chart-cols",
-      role: "img",
+      role: "group",
       "aria-label": `用量柱状图，共 ${buckets.length} 个时间段，峰值 ${fmtTokens(max)} tokens`,
     });
+    // One line under the chart shows the bucket that has focus, the pointer or
+    // the last tap, so the numbers do not depend on a hover tooltip.
+    const readout = el("p", { class: "chart-readout", text: `峰值 ${fmtTokens(max)} tokens` });
+    const show = (b) => { readout.textContent = `${b.label || ""} · ${fmtTokens(b.tokens)} tokens · ${fmtCost(b.cost)}`; };
     buckets.forEach((b, i) => {
       const col = el("div", {
         class: "chart-col",
+        tabindex: i === 0 ? "0" : "-1",
+        role: "img",
+        "data-fkey": `chart-col-${i}`,
+        "aria-label": `${b.label || ""}：${fmtTokens(b.tokens)} tokens，${fmtCost(b.cost)}`,
         title: `${b.label || ""} · ${fmtTokens(b.tokens)} tokens · ${fmtCost(b.cost)}`,
       });
+      col.addEventListener("focus", () => {
+        for (const c of cols.children) c.tabIndex = c === col ? 0 : -1;
+        show(b);
+      });
+      col.addEventListener("pointerenter", () => show(b));
+      col.addEventListener("click", () => show(b));
       const byModel = b.byModel || {};
       const fams = Object.keys(byModel).sort((x, y) => topFams.indexOf(x) - topFams.indexOf(y));
       let stacked = 0;
@@ -1170,7 +1229,19 @@
       if (!stacked) col.append(el("div", { class: "chart-col-empty" }));
       cols.append(col);
     });
-    wrap.append(cols);
+    // One tab stop for the whole chart; Left/Right move between buckets.
+    cols.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      const list = [...cols.children];
+      const i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      const next = e.key === "Home" ? list[0]
+        : e.key === "End" ? list[list.length - 1]
+        : list[(i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length];
+      next.focus();
+    });
+    wrap.append(cols, readout);
 
     // Axis labels as HTML (12px+, accessible) rather than tiny SVG text.
     const labelRow = el("div", {
@@ -1212,7 +1283,7 @@
         const td = el("td", { class: c.num ? "num" : c.cls || "" });
         const val = c.render(r);
         if (val instanceof Node) td.append(val);
-        else td.textContent = val ?? "—";
+        else td.textContent = val ?? "无";
         tr.append(td);
       }
       tbody.append(tr);
@@ -1237,12 +1308,12 @@
         cell("缓存 Tokens", fmtTokens(s.cachedTokens), s.promptTokens > 0 ? `占输入 ${((s.cachedTokens / (s.promptTokens + s.cachedTokens || 1)) * 100).toFixed(1)}%` : ""),
       );
     } else {
-      grid.append(cell("请求", "—", ""), cell("Tokens", "—", ""), cell("估算成本", "—", ""), cell("缓存 Tokens", "—", ""));
+      grid.append(cell("请求", "无", ""), cell("Tokens", "无", ""), cell("估算成本", "无", ""), cell("缓存 Tokens", "无", ""));
     }
     return grid;
   }
 
-  function renderUsage() {
+  const renderUsage = keepFocus(function renderUsage() {
     const body = $("usageBody");
     clear(body);
     body.className = "";
@@ -1251,7 +1322,8 @@
     const note = $("usageNote");
     if (!u) {
       note.textContent = "";
-      body.append(loadingBlock(4));
+      setLoading(body, true);
+      body.append(loadingBlock(4, "正在读取用量…"));
       return;
     }
     const errs = u.errors || {};
@@ -1355,8 +1427,8 @@
       grid.append(
         cell("累计请求", fmtInt(d.totalRequests), d.currentStreak ? `连续活跃 ${d.currentStreak} 天` : ""),
         cell("累计 Tokens", fmtTokens(d.totalTokens), d.peakDate ? `峰值 ${fmtTokens(d.peakTokens)}（${d.peakDate}）` : ""),
-        cell("最常用模型", d.topModel?.model || "—", d.topModel ? `${providerLabel(d.topModel.provider) || "未知供应商"} · ${fmtTokens(d.topModel.tokens)}` : "近 7 天无数据"),
-        cell("缓存命中率", d.cacheHitRate == null ? "—" : `${d.cacheHitRate}%`, d.cacheHitRate == null ? "暂无样本" : "按真实缓存请求估算"),
+        cell("最常用模型", d.topModel?.model || "无", d.topModel ? `${providerLabel(d.topModel.provider) || "未知供应商"} · ${fmtTokens(d.topModel.tokens)}` : "近 7 天无数据"),
+        cell("缓存命中率", d.cacheHitRate == null ? "无" : `${d.cacheHitRate}%`, d.cacheHitRate == null ? "暂无样本" : "按真实缓存请求估算"),
       );
       lifeCol.append(subhead("实例累计"));
       lifeCol.append(grid);
@@ -1367,9 +1439,9 @@
 
     frag.append(cols);
     body.append(frag);
-  }
+  });
 
-  // ---- quotas -------------------------------------------------------------
+  // quotas
   const QUOTA_NAME_ZH = {
     "Total Points": "总积分",
     Monthly: "每月",
@@ -1430,41 +1502,52 @@
   // nearly gone).
   function poolBar(pool) {
     const segs = pool?.segments || [];
-    const track = el("div", {
-      class: "qpool-bar",
-      role: "img",
-      "aria-label": `${pool.liveCount} 个包，剩余 ${fmtNum(pool.poolRemaining)} / ${fmtNum(pool.poolTotal)}`,
-    });
+    const tips = [];
+    const summary = `${pool.liveCount} 个包，剩余 ${fmtNum(pool.poolRemaining)} / ${fmtNum(pool.poolTotal)}`;
+    const track = el("div", { class: "qpool-bar", role: "img", "aria-label": summary });
     for (const seg of segs) {
       const tip = [
         quotaNameZh(seg.name),
         `剩余 ${fmtNum(seg.remaining)} / ${fmtNum(seg.total)}`,
         seg.resetAt ? quotaDateWord(seg, seg.resetAt, { usedUp: seg.remaining <= 0 }) : null,
       ].filter(Boolean).join("，");
+      tips.push(tip);
       track.append(el("span", {
         class: "qpool-seg",
         title: tip,
+        "data-tip": tip,
         style: `flex:${Math.max(0, seg.remaining / Math.max(1, pool.poolTotal)).toFixed(4)} 1 0;opacity:${seg.alpha};`,
       }));
     }
     const spent = pool.poolTotal > 0 ? Math.max(0, 1 - pool.poolRemaining / pool.poolTotal) : 0;
     if (spent > 0) track.append(el("span", { class: "qpool-seg is-empty", "aria-hidden": "true", style: `flex:${spent.toFixed(4)} 1 0;` }));
     track.classList.toggle("is-bad", pool.poolPct > 0 && pool.poolPct < 10);
-    return track;
+    // The bar's accessible name carries the whole breakdown; one line under
+    // it shows the pointed pack on hover or tap, so the numbers do not
+    // depend on a tooltip.
+    const all = tips.join("；");
+    if (all) track.setAttribute("aria-label", `${summary}：${all}`);
+    const readout = el("p", { class: "qpool-readout", hidden: true });
+    track.addEventListener("pointerover", (e) => {
+      const tip = e.target.closest(".qpool-seg")?.dataset.tip;
+      if (tip) { readout.textContent = tip; readout.hidden = false; }
+    });
+    track.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") readout.hidden = true; });
+    return el("div", { class: "qpool-bar-wrap" }, track, readout);
   }
 
   function quotaIcon(c) {
     const ico = el("span", { class: "q-ico", "aria-hidden": "true", style: c.providerColor ? `color:${c.providerColor};background:${c.providerColor}1a;` : "" });
     if (c.providerIcon) {
-      const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+      const img = el("img", { alt: "", width: "26", height: "26", loading: "lazy", decoding: "async" });
       img.src = `/api/icon/${encodeURIComponent(c.providerIcon)}?k=${encodeURIComponent(KEY)}`;
       img.addEventListener("error", () => {
         img.remove();
-        ico.textContent = c.providerTextIcon || "?";
+        iconText(ico, c.providerTextIcon || "?");
       });
       ico.append(img);
     } else {
-      ico.textContent = c.providerTextIcon || "?";
+      iconText(ico, c.providerTextIcon || "?");
     }
     return ico;
   }
@@ -1475,7 +1558,7 @@
     if (q.limitReached) return el("span", { class: "chip bad" }, el("i", { class: "dot" }), "已用尽");
     if (!q.quotas?.length) return el("span", { class: "chip" }, el("i", { class: "dot" }), "无配额");
     // A pool card's headline is the pool itself, so its health is the pool's
-    // share left — a drained one-shot grant inside the list must not paint
+    // share left: a drained one-shot grant inside the list must not paint
     // the whole card "0%". Other cards judge by their worst live row.
     let worst = 100;
     let any = false;
@@ -1517,7 +1600,7 @@
       const val = r.unlimited ? "不限" : `${fmtNum(remain)} / ${fmtNum(total)}`;
       const dateText = r.resetAt
         ? (usedUp ? `${fmtShortDate(r.resetAt)} ${r.recurring === false ? "到期" : "重置"}` : quotaDateWord({ resets: r.recurring !== false }, r.resetAt))
-        : "—";
+        : "无";
       tbody.append(el("tr", null,
         el("td", { class: "q-name" }, quotaNameZh(r.name)),
         el("td", { class: "num" }, val,
@@ -1652,7 +1735,7 @@
     if (save) api("/api/config", { method: "POST", body: { quotaSort: next } }).catch(() => {});
   }
 
-  function renderQuotas() {
+  const renderQuotas = keepFocus(function renderQuotas() {
     const body = $("quotasBody");
     clear(body);
     body.className = "";
@@ -1665,7 +1748,8 @@
       note.textContent = "";
       if (allBtn) allBtn.hidden = true;
       if (sortBtn) sortBtn.hidden = true;
-      body.append(loadingBlock(3));
+      setLoading(body, true);
+      body.append(loadingBlock(3, "正在读取渠道配额…"));
       return;
     }
     if (!q || q.ok === false) {
@@ -1712,6 +1796,7 @@
         const toggle = el("button", {
           class: "q-toggle",
           type: "button",
+          "data-fkey": `q-toggle-${c.id}`,
           "aria-expanded": expanded ? "true" : "false",
           "aria-controls": `q-det-${c.id}`,
         },
@@ -1744,7 +1829,7 @@
       allBtn.hidden = !anyDetails;
       updateQuotasAllBtn();
     }
-  }
+  });
 
   function updateQuotasAllBtn() {
     const btn = $("btnQuotasAll");
@@ -1759,9 +1844,9 @@
 
   function renderAbout(snap) {
     const s = snap?.sections || {};
-    $("metaVersion").textContent = s.version?.current ? (s.version.hasUpdate ? `${s.version.current} → ${s.version.latest}` : s.version.current) : "—";
-    $("metaDriver").textContent = s.health?.driver || "—";
-    $("metaFetched").textContent = snap?.fetchedAt ? fmtTime(snap.fetchedAt) : "—";
+    $("metaVersion").textContent = s.version?.current ? (s.version.hasUpdate ? `${s.version.current} → ${s.version.latest}` : s.version.current) : "无";
+    $("metaDriver").textContent = s.health?.driver || "无";
+    $("metaFetched").textContent = snap?.fetchedAt ? fmtTime(snap.fetchedAt) : "无";
     $("endpointLabel").textContent = snap?.endpoint || "未配置";
     $("endpointLabel").title = snap?.endpoint || "";
   }
@@ -1791,8 +1876,10 @@
         const t = document.getElementById(id);
         if (!t || t.hasAttribute("data-hidden-panel")) return;
         e.preventDefault();
-        const top = t.getBoundingClientRect().top + window.scrollY - 68;
-        window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+        const barH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h")) || 56;
+        const top = t.getBoundingClientRect().top + window.scrollY - barH - 12;
+        const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: Math.max(0, top), behavior: calm ? "auto" : "smooth" });
         history.replaceState(null, "", "#" + id);
       });
     }
@@ -1814,13 +1901,13 @@
     });
   }
 
-  // ---- active model families (10Router endpoint-page digest card) ---------
+  // active model families (10Router endpoint-page digest card)
   let FAMILIES = [];
 
   function familyIconEl(icon) {
     const ico = el("span", { class: "fam-ico", "aria-hidden": "true" });
     if (icon) {
-      const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+      const img = el("img", { alt: "", width: "18", height: "18", loading: "lazy", decoding: "async" });
       img.src = `/api/icon/feige-${encodeURIComponent(icon)}.png?k=${encodeURIComponent(KEY)}`;
       img.addEventListener("error", () => {
         img.remove();
@@ -1934,12 +2021,13 @@
     hideBanner();
   }
 
-  // ---- duty (值守): what needs attention now, and what happened -----------
+  // duty (值守): what needs attention now, and what happened
   // The local service samples 10Router in the background and keeps an event
   // log; this panel shows the open items ("需要处理") beside that log, so the
   // reader sees a fault on arrival and can read what happened while away.
   const DUTY_PREVIEW = 6;
   const ISSUE_TONE = { critical: 3, high: 2, medium: 1, info: 0 };
+  const SEVERITY_ZH = { critical: "严重", high: "严重", medium: "注意", info: "提示" };
   // Timestamp until which "清空记录" confirms instead of clearing.
   let dutyClearArmed = 0;
   function fmtSpan(ms) {
@@ -1952,9 +2040,9 @@
   }
   // HH:mm today, M/D HH:mm for anything older.
   function fmtStamp(iso) {
-    if (!iso) return "—";
+    if (!iso) return "无";
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
+    if (Number.isNaN(d.getTime())) return "无";
     const now = new Date();
     const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
     return sameDay ? fmtTime(iso).slice(0, 5) : fmtDateTime(iso);
@@ -1964,7 +2052,7 @@
     return Number.isFinite(t) ? t : 0;
   };
 
-  function renderDuty(d, errMsg) {
+  const renderDuty = keepFocus(function renderDuty(d, errMsg) {
     const body = $("dutyBody");
     const badge = $("dutyBadge");
     if (!body || !badge) return;
@@ -1977,8 +2065,6 @@
       badge.className = `badge ${kind ? `is-${kind}` : ""}`;
       $("dutyBadgeText").textContent = text;
     };
-    // A re-render rebuilds the buttons, so a pending confirmation is dropped.
-    dutyClearArmed = 0;
     if (!d) {
       note.textContent = "";
       setBadge(errMsg ? "bad" : "", errMsg ? "读取失败" : "等待采样");
@@ -2001,7 +2087,7 @@
 
     const grid = el("div", { class: "duty-grid" });
 
-    // ---- 需要处理 ----
+    // 需要处理
     const issuesCol = el("div", { class: "duty-col" });
     issuesCol.append(el("div", { class: "subhead" },
       el("h3", { text: "需要处理" }),
@@ -2019,7 +2105,7 @@
         if (i.detail) meta.push(i.detail);
         if (i.until) meta.push(`至 ${fmtStamp(i.until)}`);
         list.append(el("li", { class: `duty-item is-${i.severity}` },
-          el("i", { class: "duty-dot", "aria-hidden": "true" }),
+          el("span", { class: "duty-sev", text: SEVERITY_ZH[i.severity] || "提示" }),
           el("div", { class: "duty-item-main" },
             el("div", { class: "duty-item-title" }, i.title, i.subject ? el("span", { class: "duty-subject", text: i.subject }) : null),
             meta.length ? el("div", { class: "duty-item-meta", text: meta.join(" · ") }) : null,
@@ -2030,7 +2116,7 @@
       issuesCol.append(list);
     }
 
-    // ---- 最近事件 ----
+    // 最近事件
     // Narrow screens start with the list folded: the issues come first, the
     // history is one tap away.
     panel.classList.toggle("is-events-open", state.dutyEventsOpen === true);
@@ -2040,6 +2126,7 @@
       tools.append(el("button", {
         class: "btn duty-toggle", type: "button",
         "data-duty-toggle": "",
+        "data-fkey": "duty-toggle",
         "aria-expanded": state.dutyEventsOpen === true ? "true" : "false",
         onclick: () => {
           state.dutyEventsOpen = state.dutyEventsOpen !== true;
@@ -2051,7 +2138,8 @@
       tools.append(el("button", {
         class: "btn duty-clear", type: "button",
         "data-duty-clear": "",
-        text: "清空记录",
+        "data-fkey": "duty-clear",
+        text: Date.now() < dutyClearArmed ? "确认清空" : "清空记录",
       }));
     }
     eventsCol.append(el("div", { class: "subhead" },
@@ -2071,7 +2159,7 @@
         const gap = e.kind === "gap";
         list.append(el("li", { class: `duty-event is-${e.severity}${gap ? " is-gap" : ""}` },
           el("time", { class: "duty-time", datetime: e.start, text: fmtStamp(e.start) }),
-          el("i", { class: `duty-dot${gap ? " is-hidden" : ""}`, "aria-hidden": "true" }),
+          el("span", { class: "duty-sev", text: gap ? "中断" : SEVERITY_ZH[e.severity] || "提示" }),
           el("div", { class: "duty-event-main" },
             el("div", { class: "duty-event-title" }, e.title, !gap && e.subject ? el("span", { class: "duty-subject", text: e.subject }) : null),
             gap ? el("div", { class: "duty-item-meta", text: `${fmtStamp(e.start)} – ${fmtStamp(e.end)}` }) : null,
@@ -2083,6 +2171,7 @@
       if (!all && events.length > shown.length) {
         eventsCol.append(el("button", {
           class: "btn duty-more", type: "button",
+          "data-fkey": "duty-more",
           onclick: () => {
             state.dutyExpanded = true;
             renderDuty(d);
@@ -2092,7 +2181,7 @@
     }
     grid.append(issuesCol, eventsCol);
     body.append(grid);
-  }
+  });
 
   async function loadDuty() {
     if (state.hiddenPanels.has("duty")) return;
@@ -2105,7 +2194,7 @@
     }
   }
 
-  // ---- data loading -------------------------------------------------------
+  // data loading
   async function loadUsage(period, force = false) {
     state.usagePeriod = period;
     const res = await api(`/api/usage?period=${encodeURIComponent(period)}${force ? "&refresh=1" : ""}`);
@@ -2117,12 +2206,13 @@
   }
 
   async function loadQuotas(force = false) {
+    const key = force ? focusKey() : null;
     if (force) {
       $("btnQuotas").disabled = true;
       $("quotasBody").className = "loading";
       clear($("quotasBody"));
       setLoading($("quotasBody"), true);
-      $("quotasBody").append(loadingBlock(3));
+      $("quotasBody").append(loadingBlock(3, "正在读取渠道配额…"));
     }
     try {
       const res = await api(`/api/quotas${force ? "?force=1" : ""}`);
@@ -2133,31 +2223,30 @@
       state.quotasLoaded = true;
       $("btnQuotas").disabled = false;
       renderQuotas();
+      restoreFocusKey(key);
     }
   }
 
   async function refreshAll(force = false) {
     if (state.busy) return;
+    const key = focusKey();
     state.busy = true;
     $("btnRefresh").disabled = true;
-    clear($("providersBody"));
-    $("providersBody").className = "loading";
-    setLoading($("providersBody"), true);
-    $("providersBody").append(loadingBlock(3));
-    if (!TOPO.svg) {
-      clear($("topoBody"));
-      $("topoBody").className = "topo-body loading";
-      setLoading($("topoBody"), true);
-      $("topoBody").append(loadingBlock(3));
-    }
-    clear($("familiesBody"));
-    $("familiesBody").className = "loading";
-    setLoading($("familiesBody"), true);
-    $("familiesBody").append(loadingBlock(3));
-    clear($("usageBody"));
-    $("usageBody").className = "loading";
-    setLoading($("usageBody"), true);
-    $("usageBody").append(loadingBlock(4));
+    // A background poll keeps what is on screen until the new data is in: a
+    // panel that already has content is replaced by its render, not by a
+    // skeleton. Only an empty panel, or a forced refresh, shows loading.
+    const showLoading = (id, rows, label) => {
+      const body = $(id);
+      if (!force && body.firstChild && !body.classList.contains("loading")) return;
+      clear(body);
+      body.className = id === "topoBody" ? "topo-body loading" : "loading";
+      setLoading(body, true);
+      body.append(loadingBlock(rows, label));
+    };
+    showLoading("providersBody", 3, "正在读取账号状态…");
+    if (!TOPO.svg) showLoading("topoBody", 3, "正在读取调用拓扑…");
+    showLoading("familiesBody", 3, "正在读取活跃模型家族…");
+    showLoading("usageBody", 4, "正在读取用量…");
     try {
       const snap = await api(`/api/snapshot${force ? "?refresh=1" : ""}`);
       applySnapshot(snap);
@@ -2189,20 +2278,26 @@
     } finally {
       state.busy = false;
       $("btnRefresh").disabled = false;
+      restoreFocusKey(key);
     }
   }
 
   function updateTabs() {
     document.querySelectorAll(".tab[data-period]").forEach((tab) => {
-      tab.setAttribute("aria-selected", tab.getAttribute("data-period") === state.usagePeriod ? "true" : "false");
+      const on = tab.getAttribute("data-period") === state.usagePeriod;
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+      // Roving tabindex: the whole set is one tab stop.
+      tab.tabIndex = on ? 0 : -1;
+      if (on) $("usageBody")?.setAttribute("aria-labelledby", tab.id);
     });
   }
 
-  // ---- config dialog ------------------------------------------------------
+  // config dialog
   async function openConfig() {
     const dlg = $("configDialog");
     $("configStatus").textContent = "";
     $("configStatus").className = "status";
+    clearFieldError("inpEndpoint");
     try {
       const cfg = await api("/api/config");
       state.config = cfg;
@@ -2216,6 +2311,20 @@
     if (typeof dlg.showModal === "function") dlg.showModal();
     else dlg.setAttribute("open", "");
     setTimeout(() => $("inpEndpoint").focus(), 30);
+  }
+  // Field-level error: text beside the field, tied to it, cleared on edit.
+  function setFieldError(id, text) {
+    const input = $(id);
+    const err = $(`${id}Error`);
+    if (err) { err.textContent = text; err.hidden = false; }
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+  }
+  function clearFieldError(id) {
+    const input = $(id);
+    const err = $(`${id}Error`);
+    if (err) { err.textContent = ""; err.hidden = true; }
+    input.removeAttribute("aria-invalid");
   }
   function closeConfig() {
     const dlg = $("configDialog");
@@ -2231,15 +2340,11 @@
     const status = $("configStatus");
     status.className = "status";
     if (!endpoint) {
-      status.className = "status bad";
-      status.textContent = "请填写 10Router 地址";
-      $("inpEndpoint").focus();
+      setFieldError("inpEndpoint", "请填写 10Router 地址");
       return;
     }
     if (!/^https?:\/\//i.test(endpoint)) {
-      status.className = "status bad";
-      status.textContent = "地址必须以 http:// 或 https:// 开头";
-      $("inpEndpoint").focus();
+      setFieldError("inpEndpoint", "地址必须以 http:// 或 https:// 开头");
       return;
     }
     const body = { endpoint };
@@ -2250,6 +2355,7 @@
     try {
       const res = await api("/api/config", { method: "POST", body });
       state.config = res;
+      clearFieldError("inpEndpoint");
       status.className = "status ok";
       status.textContent = "已保存，正在重新连接…";
       state.quotasLoaded = false;
@@ -2268,7 +2374,7 @@
     }
   }
 
-  // ---- panel-settings dialog (面板显示) -----------------------------------
+  // panel-settings dialog (面板显示)
   function renderPanelList() {
     const list = $("panelList");
     if (!list) return;
@@ -2419,7 +2525,7 @@
     }
   }
 
-  // ---- topology live stream (SSE via the local service) -------------------
+  // topology live stream (SSE via the local service)
   function setTopoLiveBadge(kind, text) {
     const b = $("topoLiveBadge");
     if (!b) return;
@@ -2480,7 +2586,7 @@
     };
   }
 
-  // ---- polling & wiring ---------------------------------------------------
+  // polling & wiring
   function startPolling() {
     clearInterval(state.pollTimer);
     state.pollTimer = setInterval(() => {
@@ -2502,6 +2608,16 @@
       const b = $(id);
       if (b) b.addEventListener("click", () => setLayout(mode, { save: false }));
     }
+    const seg = document.querySelector(".seg");
+    if (seg) seg.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const cur = document.activeElement;
+      const next = cur === $("btnLayoutComfort") ? $("btnLayoutCompact") : $("btnLayoutComfort");
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
+      next.click();
+    });
     // Panel visibility settings
     $("btnPanels").addEventListener("click", openPanelsDialog);
     $("btnPanelClose").addEventListener("click", () => closePanelsDialog(true));
@@ -2558,7 +2674,10 @@
       dutyClearArmed = Date.now() + 4_000;
       btn.textContent = "确认清空";
       setTimeout(() => {
-        if (Date.now() >= dutyClearArmed && btn.isConnected && btn.textContent === "确认清空") btn.textContent = "清空记录";
+        if (Date.now() < dutyClearArmed) return;
+        dutyClearArmed = 0;
+        // A poll may have rebuilt the button since; reset every copy.
+        document.querySelectorAll("[data-duty-clear]").forEach((b) => { b.textContent = "清空记录"; });
       }, 4_100);
     });
     const btnAll = $("btnQuotasAll");
@@ -2589,6 +2708,20 @@
         });
       });
     });
+    const tabList = document.querySelector(".tabs");
+    if (tabList) tabList.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      const tabs = [...tabList.querySelectorAll(".tab[data-period]")];
+      const i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      const next = e.key === "Home" ? tabs[0]
+        : e.key === "End" ? tabs[tabs.length - 1]
+        : tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
+    });
+    $("inpEndpoint").addEventListener("input", () => clearFieldError("inpEndpoint"));
     $("configDialog").addEventListener("cancel", (e) => {
       e.preventDefault();
       closeConfig();
@@ -2608,6 +2741,10 @@
       });
     }
     updateTabs();
+    const topbar = document.querySelector(".topbar");
+    const syncTopbarH = () => document.documentElement.style.setProperty("--topbar-h", `${Math.round(topbar.getBoundingClientRect().height)}px`);
+    syncTopbarH();
+    if (typeof ResizeObserver === "function") new ResizeObserver(syncTopbarH).observe(topbar);
     initCompactShell();
     applyLayout();
     initSectionNav();

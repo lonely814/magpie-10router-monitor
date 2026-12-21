@@ -26,7 +26,7 @@ export default {
       });
       startedKey = key;
     } else if (key !== startedKey) {
-      // Options changed in Magpie (plugins.json) — restart the listener so
+      // Options changed in Magpie (plugins.json): restart the listener so
       // the endpoint/password take effect. The page's UI-saved config lives
       // in its own file and does not restart the host.
       const previous = started;

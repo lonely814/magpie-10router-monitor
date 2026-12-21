@@ -103,7 +103,7 @@ test("snapshot + usage + quotas with a password", async () => {
     assert.equal(work.quotas[1].remainingPct, 18);
     const broken = q.connections.find((c) => c.name === "gh-user");
     assert.equal(broken.error, "refresh token expired");
-    // Every live deadline the card could count down to, earliest first — what
+    // Every live deadline the card could count down to, earliest first, what
     // the page's "resets first" order ranks on.
     const personal = q.connections.find((c) => c.name === "personal@example.com");
     assert.equal(personal.pool.countdowns.length, 1);

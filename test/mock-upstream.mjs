@@ -149,7 +149,7 @@ export function startMockUpstream({ password = "secret", requireLogin = true } =
         },
         // Shaped like the real stats.byApiKey: name + masked value, grouped by
         // key × model × provider. The digest and a raw key are included on
-        // purpose — the plugin must drop both.
+        // purpose: the plugin must drop both.
         byApiKey: {
           "hash-a|claude-sonnet-5|claude": { requests: 60, promptTokens: 400_000, completionTokens: 70_000, cachedTokens: 250_000, cost: 2.0, rawModel: "claude-sonnet-5", modelDisplay: "Claude Sonnet 5", provider: "Claude", apiKeyMasked: "sk-496f00***9x2q", keyName: "Agent A", apiKeyKey: "hash-a", apiKeyHash: "hash-a", key: "sk-raw-secret-value-0001", lastUsed: new Date(now - 60_000).toISOString() },
           "hash-a|glm-5.3|codebuddy": { requests: 20, promptTokens: 120_000, completionTokens: 20_000, cachedTokens: 40_000, cost: 0.3, rawModel: "glm-5.3", modelDisplay: "GLM-5.3", provider: "CodeBuddy", apiKeyMasked: "sk-496f00***9x2q", keyName: "Agent A", apiKeyKey: "hash-a", apiKeyHash: "hash-a", key: "sk-raw-secret-value-0001", lastUsed: new Date(now - 90_000).toISOString() },
